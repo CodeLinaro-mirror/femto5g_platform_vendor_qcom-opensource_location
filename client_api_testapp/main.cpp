@@ -93,7 +93,7 @@ static uint32_t singleShotFixCnt = 0;
 vector<Geofence> sGeofences;
 std::promise<std::vector<std::pair<Geofence, LocationResponse>>> gGeofencePrm;
 
-static char NMEA_PORT[] = "/dev/at_usb1";
+static string nmeaPortPath = "/dev/ttyGS0";  // default, can be overridden via -X
 static char nmeaBuffer[4097] = {0};
 static int ttyFd = -1;
 static int routeToNMEAPort = 0;
@@ -172,14 +172,14 @@ static bool openPort(void)
     bool retVal = true;
 
     if (ttyFd == -1) {
-        printf("opening NMEA port %s ", NMEA_PORT);
-        ttyFd = open(NMEA_PORT, O_RDWR | O_NOCTTY | O_NDELAY);
+        printf("opening NMEA port %s ", nmeaPortPath.c_str());
+        ttyFd = open(nmeaPortPath.c_str(), O_RDWR | O_NOCTTY | O_NDELAY);
         if (ttyFd == -1) {
             /* Could not open the port. */
-            printf("Unable to open %s \n", NMEA_PORT);
+            printf("Unable to open %s error %s\n", nmeaPortPath.c_str(), strerror(errno));
             retVal = false;
         } else {
-            printf("openPort success ttyFd: %d\n", ttyFd);
+            printf("openPort %s success ttyFd: %d\n", nmeaPortPath.c_str(), ttyFd);
         }
     }
     return retVal;
@@ -705,7 +705,7 @@ static void printHelp() {
     printf("%s: remove geofences with indexes\n", REMOVE_GEOFENCES );
     printf("%s: Set xtra end user consent \n", SET_XTRA_END_USER_CONSENT);
     printf("%s: set external network info \n", SET_NETWORK_INFO );
-
+    printf("  -X <path>  NMEA device node path (default: %s)\n", nmeaPortPath.c_str());
 }
 
 void setRequiredPermToRunAsLocClient() {
@@ -1915,7 +1915,7 @@ static bool checkForAutoStart(int argc, char *argv[]) {
 
     int long_index =0;
     int opt = -1;
-    while ((opt = getopt_long(argc, argv, "aVNDd:s:e:i:t:l:r:U:z:g:b:",
+    while ((opt = getopt_long(argc, argv, "aVNDd:s:e:i:t:l:r:U:z:g:X:b:",
                    long_options, &long_index)) != -1) {
         switch (opt) {
              case 'a' :
@@ -2026,6 +2026,10 @@ static bool checkForAutoStart(int argc, char *argv[]) {
                      t.detach();
                  }
                  break;
+             case 'X' :
+                 nmeaPortPath = string(optarg);
+                 printf("NMEA port overridden to: %s\n", nmeaPortPath.c_str());
+                 break;
              default:
                  printf("unsupported args provided\n");
                  break;
@@ -2033,9 +2037,9 @@ static bool checkForAutoStart(int argc, char *argv[]) {
     }
 
     printf("auto run %d, deleteAll %d, delete mask 0x%x, session type %d,"
-           "outputEnabled %d, detailedOutputEnabled %d routeToNMEAPort %d",
+           "outputEnabled %d, detailedOutputEnabled %d routeToNMEAPort %d nmeaPortPath %s",
            autoRun, deleteAll, aidingDataMask, trackingType,
-           outputEnabled, detailedOutputEnabled, routeToNMEAPort);
+           outputEnabled, detailedOutputEnabled, routeToNMEAPort, nmeaPortPath);
 
     // check for auto-start option
     if (autoRun) {
