@@ -54,6 +54,9 @@
 
 #include <LocationClientApi.h>
 #include <LocationIntegrationApi.h>
+#include "LcaLiaTestSuite.h"
+#include "LcaCtsEquivTestSuite.h"
+#include "LcaLiaVtsTestSuite.h"
 
 using namespace location_client;
 using namespace location_integration;
@@ -664,6 +667,7 @@ static void printHelp() {
     printf("%s: remove geofences with indexes\n", REMOVE_GEOFENCES );
     printf("%s: Set xtra end user consent \n", SET_XTRA_END_USER_CONSENT);
     printf("%s: set external network info \n", SET_NETWORK_INFO );
+
 }
 
 void setRequiredPermToRunAsLocClient() {
@@ -1653,6 +1657,194 @@ void removeGeofences(char* buf) {
     removeGeofencesInternal(removeGfVec);
 }
 
+// -----------------------------------------------------------------------------
+// checkForHelp()
+//
+// Usage:
+//   location_client_api_testapp -h
+//   location_client_api_testapp --help
+//
+// Prints the complete command menu + automated test catalogs.
+// -----------------------------------------------------------------------------
+static void checkForHelp(int argc, char* argv[]) {
+
+    for (int i = 1; i < argc; i++) {
+
+        if ((strcmp(argv[i], "-h") == 0) ||
+            (strcmp(argv[i], "--help") == 0)) {
+
+            printHelp();
+
+            printf(
+                "\n"
+                "============================================================\n"
+                " Automated Test Framework\n"
+                "============================================================\n");
+
+            printf(
+                "  -L [TC-ID ...]    Run LCA/LIA L0 test suite\n"
+                "  -C [TC-ID ...]    Run CTS-equivalent GNSS suite\n"
+                "  -V [TC-ID ...]    Run VTS-equivalent GNSS suite\n"
+                "  -h, --help        Show this full help menu\n");
+
+            printf(
+                "\nExamples:\n"
+                "  location_client_api_testapp -L\n"
+                "  location_client_api_testapp -L LCA-002\n"
+                "  location_client_api_testapp -L LIA-026\n"
+                "  location_client_api_testapp -C CTS-SV\n"
+                "  location_client_api_testapp -V VTS-CONF\n");
+
+            printf(
+                "\n"
+                "============================================================\n"
+                " LCA/LIA Test Catalog\n"
+                "============================================================\n");
+
+            printLcaLiaCatalog();
+
+            printf(
+                "\n"
+                "============================================================\n"
+                " CTS Equivalent Test Catalog\n"
+                "============================================================\n");
+
+            printCtsCatalog();
+
+            printf(
+                "\n"
+                "============================================================\n"
+                " VTS Equivalent Test Catalog\n"
+                "============================================================\n");
+
+            printVtsCatalog();
+
+            exit(0);
+        }
+    }
+}
+
+// -----------------------------------------------------------------------------
+// checkForL0TestStart()
+//
+// Triggered by the  -L / --l0test  command-line option.
+//
+// Usage:
+//   location_client_api_testapp -L              ? run full LCA/LIA test suite
+//   location_client_api_testapp -L LIA-003      ? run only LIA-003 sub-tests
+//   location_client_api_testapp -L LCA-002 LIA-026 LIA-028  ? selective run
+//
+// TC-ID filter strings (if any) must follow -L immediately as positional args.
+// Prefix matching is supported, e.g. "LIA-003" matches LIA-003, LIA-003-GPS
+
+//
+// The function runs the suite and calls exit(0) when done so the rest of the
+// interactive main() loop is not entered.
+// -----------------------------------------------------------------------------
+static void checkForL0TestStart(int argc, char* argv[])
+{
+    // Scan for -L / --l0test in the argument list.
+    int l0ArgIdx = -1;
+    for (int i = 1; i < argc; i++) {
+        if (strcmp(argv[i], "-L") == 0 || strcmp(argv[i], "--l0test") == 0) {
+            l0ArgIdx = i;
+            break;
+        }
+    }
+
+    if (l0ArgIdx < 0) return;
+
+    // 1. Create a vector to hold ALL arguments including a dummy argv[0]
+    std::vector<char*> suiteArgs;
+    suiteArgs.push_back(argv[0]); // Use the actual program name as argv[0]
+
+    // 2. Collect any TC-ID filter strings that follow -L
+    for (int i = l0ArgIdx + 1; i < argc; i++) {
+        if (argv[i][0] == '-') break;
+        suiteArgs.push_back(argv[i]);
+    }
+
+    printf("\n>>> Starting L0 LCA/LIA Test Suite");
+    if (suiteArgs.size() > 1) {
+        printf(" (filtered:");
+        for (size_t i = 1; i < suiteArgs.size(); i++) {
+            printf(" %s", suiteArgs[i]);
+        }
+        printf(")");
+    } else {
+        printf(" (all tests)");
+    }
+    printf("\n");
+
+    // 3. Pass the full vector (which now has argc > 1 when filters exist)
+    int ret = runLcaLiaTestSuite((int)suiteArgs.size(), suiteArgs.data());
+    printf("\n>>> L0 Test Suite completed (ret=%d)\n", ret);
+    exit(ret);
+}
+// -----------------------------------------------------------------------------
+static void checkForCtsTestStart(int argc, char* argv[])
+{
+    // Scan for -C / --cts in the argument list.
+    int ctsArgIdx = -1;
+    for (int i = 1; i < argc; i++) {
+        if (strcmp(argv[i], "-C") == 0 || strcmp(argv[i], "--cts") == 0) {
+            ctsArgIdx = i;
+            break;
+        }
+    }
+
+    if (ctsArgIdx < 0) {
+        return;   // -C not present  nothing to do
+    }
+
+    // Collect any TC-ID filter strings that follow -C.
+    // Stop at the next option (starts with '-') or end of argv.
+    std::vector<char*> filterArgs;
+    for (int i = ctsArgIdx + 1; i < argc; i++) {
+        if (argv[i][0] == '-') {
+            break;   // next option  stop collecting filter strings
+        }
+        filterArgs.push_back(argv[i]);
+    }
+
+    int    suiteArgc = (int)filterArgs.size();
+    char** suiteArgv = filterArgs.empty() ? nullptr : filterArgs.data();
+
+    printf("\n>>> Starting CTS-Equivalent GNSS Test Suite");
+    if (suiteArgc > 0) {
+        printf(" (filtered:");
+        for (int i = 0; i < suiteArgc; i++) {
+            printf(" %s", suiteArgv[i]);
+        }
+        printf(")");
+    } else {
+        printf(" (all tests)");
+    }
+    printf("\n");
+
+    int ret = runLcaCtsEquivTestSuite(suiteArgc, suiteArgv);
+    printf("\n>>> CTS-Equivalent Test Suite completed (ret=%d)\n", ret);
+    exit(ret);
+}
+static void checkForVtsTestStart(int argc, char* argv[])
+{
+    int vtsArgIdx = -1;
+    for (int i = 1; i < argc; i++) {
+        if (strcmp(argv[i], "-V") == 0 || strcmp(argv[i], "--vts") == 0) {
+            vtsArgIdx = i; break;
+        }
+    }
+    if (vtsArgIdx < 0) return;
+
+    std::vector<char*> filterArgs;
+    for (int i = vtsArgIdx + 1; i < argc; i++) {
+        if (argv[i][0] == '-') break;
+        filterArgs.push_back(argv[i]);
+    }
+
+    int ret = runLcaLiaVtsTestSuite((int)filterArgs.size(), filterArgs.data());
+    exit(ret);
+}
 static bool checkForAutoStart(int argc, char *argv[]) {
     bool autoRun = false;
     bool deleteAll = false;
@@ -2230,7 +2422,11 @@ Main function
 ******************************************************************************/
 int main(int argc, char *argv[]) {
 
+    checkForHelp(argc, argv);
     setRequiredPermToRunAsLocClient();
+    checkForL0TestStart(argc, argv);   // -L / --l0test: run L0 suite and exit
+    checkForCtsTestStart(argc, argv);
+    checkForVtsTestStart(argc, argv);
     checkForAutoStart(argc, argv);
 
     // create Location client API
@@ -2262,7 +2458,6 @@ int main(int argc, char *argv[]) {
     LocConfigPriorityMap priorityMap;
     pIntClient = new LocationIntegrationApi(priorityMap, intCbs);
 
-    printHelp();
     sleep(1); // wait for capability callback if you don't like sleep
 
     // main loop

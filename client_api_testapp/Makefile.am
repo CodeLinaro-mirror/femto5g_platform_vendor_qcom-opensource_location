@@ -19,7 +19,10 @@ requiredlibs = \
 h_sources =
 
 c_sources = \
-    main.cpp
+    main.cpp \
+    LcaLiaTestSuite.cpp \
+    LcaCtsEquivTestSuite.cpp \
+    LcaLiaVtsTestSuite.cpp
 
 location_client_api_testapp_SOURCES = \
     $(c_sources) $(h_sources)
