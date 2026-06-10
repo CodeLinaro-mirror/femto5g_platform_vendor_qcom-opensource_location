@@ -1235,6 +1235,8 @@ LocationClientApiImpl
 uint32_t LocationClientApiImpl::mClientIdGenerator = LOCATION_CLIENT_SESSION_ID_INVALID;
 uint32_t LocationClientApiImpl::mClientIdIndex = 0;
 mutex LocationClientApiImpl::mMutex;
+std::recursive_mutex LocationClientApiImpl::mStartPosRequestResponseMutex;
+
 
 /******************************************************************************
 LocationClientApiImpl - constructors
@@ -1573,8 +1575,11 @@ void LocationClientApiImpl::startPositionSession(
                 mCbs.responsecb(LOCATION_RESPONSE_REQUEST_ALREADY_IN_PROGRESS);
                 return;
             }
-            // set up the flag to indicate that responseCb is pending
-            mApiImpl->mPositionSessionResponseCbPending = true;
+            {
+                std::lock_guard<std::recursive_mutex> lock(mApiImpl->mStartPosRequestResponseMutex);
+                // set up the flag to indicate that responseCb is pending
+                mApiImpl->mPositionSessionResponseCbPending = true;
+            }
 
             if (mApiImpl->mSessionStartBootTimestampNs == 0) {
                 struct timespec ts;
@@ -1633,6 +1638,9 @@ void LocationClientApiImpl::stopTracking(uint32_t) {
         }
         LocationClientApiImpl* mApiImpl;
     };
+    if (mPositionSessionResponseCbPending) {
+        invokePositionSessionResponseCb(LOCATION_RESPONSE_UNKOWN_FAILURE);
+    }
     mMsgTask->sendMsg(new (nothrow) StopTrackingReq(this));
 }
 
@@ -2398,6 +2406,7 @@ void LocationClientApiImpl::pingTest(PingTestCb pingTestCallback) {
 }
 
 void LocationClientApiImpl::invokePositionSessionResponseCb(LocationResponse responseCode) {
+    std::lock_guard<std::recursive_mutex> lock(mStartPosRequestResponseMutex);
     if (mPositionSessionResponseCbPending) {
         if (nullptr != mResponseCb) {
             mResponseCb(responseCode);
