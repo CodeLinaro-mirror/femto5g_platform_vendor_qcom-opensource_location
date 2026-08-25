@@ -217,6 +217,7 @@ public:
     uint32_t configOsnmaEnablement(bool isEnabled);
     uint32_t registerGnssSignalTypesUpdate(bool registerUpdate);
     uint32_t updateNetworkInfo(const NetworkInfo& data);
+    uint32_t getNavMsgAuthStatus(GnssSvType svType);
 
 private:
     ~LocationIntegrationApiImpl();
@@ -240,6 +241,8 @@ private:
             const LocConfigGetXtraStatusRespMsg* pRespMsg);
     void processRegisterGnssSignalTypesRespCb(
             const LocConfigRegisterGnssSignalTypesUpdateRespMsg* msg);
+    void processGetNavMsgAuthStatusRespCb(
+            const LocConfigGetNavMsgAuthStatusRespMsg* msg);
 
     // protobuf conversion util class
     LocationApiPbMsgConv mPbufMsgConv;
