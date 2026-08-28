@@ -1790,9 +1790,14 @@ void LocationApiService::onGnssSignalTypesCb(const GnssCapabNotification& gnssCa
     std::lock_guard<std::recursive_mutex> lock(mMutex);
     mLocHalSignalTypeMask = gnssCapabNotification.gnssSupportedSignals;
     LOC_LOGd("--< supported GNSS signal types: 0x%x", mLocHalSignalTypeMask);
-    for (auto each : mClients) {
+    for (auto it = mClients.begin(); it != mClients.end();) {
+        // onGnssSignalTypesCb() may remove its client when its IPC send fails.
+        // Advance before invoking it so erasing the current entry does not
+        // invalidate the iterator used by this loop.
+        auto pClient = it->second;
+        ++it;
         // deliver the GNSS signal types to registered client
-        each.second->onGnssSignalTypesCb(mLocHalSignalTypeMask);
+        pClient->onGnssSignalTypesCb(mLocHalSignalTypeMask);
     }
 }
 
@@ -1862,9 +1867,14 @@ void LocationApiService::onGnssEnergyConsumedCb(uint64_t totalGnssEnergyConsumed
 
     LocAPIGnssEnergyConsumedIndMsg msg(SERVICE_NAME, totalGnssEnergyConsumedSinceFirstBoot,
             &mPbufMsgConv);
-    for (auto each : mClients) {
+    for (auto it = mClients.begin(); it != mClients.end();) {
+        // onGnssEnergyConsumedInfoAvailable() may remove its client when its
+        // IPC send fails. Advance before invoking it so erasing the current
+        // entry does not invalidate the iterator used by this loop.
+        auto pClient = it->second;
+        ++it;
         // deliver the engergy info to registered client
-        each.second->onGnssEnergyConsumedInfoAvailable(msg);
+        pClient->onGnssEnergyConsumedInfoAvailable(msg);
     }
 }
 
