@@ -584,14 +584,17 @@ void LocIdlClientDevice::getLocationRpt(
     if (flags & LocationTypes::LocationFlagsMaskT::LFMT_HAS_ELAPSED_REAL_TIME_BIT) {
         uint64_t boot_time_ns = 0;
         uint64_t  tx_ptp_time_ns = _locationReport.getElapsedgPtpTime();
-        if ((nullptr == gPTPReqIf) ||
+        uint64_t  systemElapsedRealTime = TimeTickfromBootupInNanoSec();
+        if ((nullptr == gPTPReqIf) || (false == gPTPReqIf->gptpGetSyncStatusIf()) ||
            (false == gPTPReqIf->gptpGetBootTimeFromPtpTimeIf(&boot_time_ns, tx_ptp_time_ns))) {
-            boot_time_ns = TimeTickfromBootupInNanoSec();
+            boot_time_ns =  systemElapsedRealTime;
         }
         ulpLoc.gpsLocation.elapsedRealTime = boot_time_ns;
         ulpLoc.gpsLocation.elapsedRealTimeUnc = DEFAULT_ELAPSED_REAL_TIMEUNC;
 
-        LOC_LOGD("%s] --> elapsedRealTime:%ld, ", __func__, ulpLoc.gpsLocation.elapsedRealTime);
+        LOC_LOGD("%s] --> elapsedRealTime IVC:%ld, CDC:%ld, Android:%ld, gptpSync: %s ", __func__,
+               _locationReport.getElapsedgPtpTime(), ulpLoc.gpsLocation.elapsedRealTime,
+              systemElapsedRealTime, ((true == gPTPReqIf->gptpGetSyncStatusIf())?"True":"False"));
 
         gnssPosDiag.flags |=  LOC_IDL_CLIENT_DIAG_LOCATION_HAS_ELAPSED_REAL_TIME_BIT;
         gnssPosDiag.elapsedRealTimeNs = ulpLoc.gpsLocation.elapsedRealTime;
@@ -1861,7 +1864,7 @@ void LocIdlClientDevice::getMeasurementSet(const LocationTypes::GnssMeasurements
        LocationTypes::GnssMeasurementsClockFlagsMaskT::GMCFMT_ELAPSED_GPTP_TIME_BIT) {
         uint64_t boot_time_ns = 0;
         uint64_t  tx_ptp_time_ns = clk.getElapsedgPtpTime();
-        if ((nullptr == gPTPReqIf) ||
+        if ((nullptr == gPTPReqIf) || (false == gPTPReqIf->gptpGetSyncStatusIf()) ||
            (false == gPTPReqIf->gptpGetBootTimeFromPtpTimeIf(&boot_time_ns, tx_ptp_time_ns))) {
            boot_time_ns = TimeTickfromBootupInNanoSec();
         }
