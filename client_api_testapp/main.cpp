@@ -52,6 +52,7 @@ SPDX-License-Identifier: BSD-3-Clause-Clear
 #include <unordered_map>
 #include <algorithm>
 #include <log_util.h>
+#include <signal.h>
 
 #include <LocationClientApi.h>
 #include <LocationIntegrationApi.h>
@@ -2219,6 +2220,28 @@ void liaDestroyCompleteCb() {
     sem_post(&semLiaDestroyCompleted);
 }
 
+void signalHandler(int signal) {
+
+    if (signal == SIGTERM || signal == SIGINT) {
+#if defined(LOC_USE_CLOG) || defined(LOC_USE_DLT)
+        locUnregisterLogContexts(LCA_CONTEXTS, LCA_CONTEXTS_COUNT);
+        locUnregisterLogApp();
+#endif
+    }
+    exit(0);
+}
+
+void setupSignalHandler()
+{
+    struct sigaction mySigAction = {};
+
+    mySigAction.sa_handler = signalHandler;
+    sigemptyset(&mySigAction.sa_mask);
+    sigaction(SIGTERM, &mySigAction, NULL);
+    sigaction(SIGINT, &mySigAction, NULL);
+}
+
+
 /******************************************************************************
 Main function
 ******************************************************************************/
@@ -2232,7 +2255,7 @@ int main(int argc, char *argv[]) {
 #endif
 
     checkForAutoStart(argc, argv);
-
+    setupSignalHandler();
     // create Location client API
     pLcaClient = new LocationClientApi(onCapabilitiesCb);
     if (!pLcaClient) {
