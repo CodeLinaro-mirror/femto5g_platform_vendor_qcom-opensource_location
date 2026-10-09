@@ -4127,7 +4127,7 @@ void LocApiV02::reportLocationRequestNotification(
                                     "NFW_CLIENT_OTHER", "NFW_CLIENT_RLOC", "NFW_CLIENT_V2X",
                                     "NFW_CLIENT_R1", "NFW_CLIENT_R2", "NFW_CLIENT_R3",
                                     "NFW_CLIENT_NTN" };
-        char packageName[LOC_MAX_PARAM_STRING];
+        char packageName[LOC_MAX_PARAM_STRING] = {};
 
         // proxyAppPackageName is "" for emergency
         if (ContextBase::isFeatureSupported(LOC_SUPPORTED_FEATURE_MULTIPLE_ATTRIBUTION_APPS) &&
@@ -9755,7 +9755,7 @@ void LocApiV02::injectFeatureConfig() {
     sendMsg(new LocApiMsg([this] () {
     // As this is read using loc cfg routine, the buffer size
     // need to conform to what is supported by loc cfg module. */
-    char conf_feature_sap[LOC_MAX_PARAM_STRING];
+    char conf_feature_sap[LOC_MAX_PARAM_STRING] = "MODEM_DEFAULT";
     loc_param_s_type izat_conf_feature_table[] = {
         {"SAP", &conf_feature_sap, NULL, 's'}
     };
