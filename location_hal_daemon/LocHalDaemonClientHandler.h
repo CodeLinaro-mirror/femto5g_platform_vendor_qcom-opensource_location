@@ -78,7 +78,8 @@ public:
                 mEngineInfoRequestMask(0),
                 mGeofenceIds(nullptr),
                 mIpcSender(createSender(clientname.c_str())),
-                mAntennaInfoCb(*this) {
+                mAntennaInfoCb(*this),
+                mRegisterOdcpiInjector(false) {
 
         if (mClientType == LOCATION_CLIENT_API) {
             updateSubscription(E_LOC_CB_GNSS_LOCATION_INFO_BIT);
@@ -139,6 +140,7 @@ public:
     void getDebugReport();
     void sendCapabilitiesMsg();
     void getAntennaInfo();
+    void onOdcpiRequestCb(const OdcpiRequestInfo& request);
 
     inline shared_ptr<LocIpcSender> getIpcSender () {return mIpcSender;};
     inline int getServiceId() {return mServiceId;}  // for EAP client
@@ -152,6 +154,7 @@ public:
     std::queue<ELocMsgID> mGfPendingMessages;
     bool filterPositionReport(const GnssLocationInfoNotification& notification,
             LocOutputEngineType engType);
+    bool mRegisterOdcpiInjector;
 
 private:
     struct AntennaInfoHalClientCallback : public AntennaInfoCallback {
