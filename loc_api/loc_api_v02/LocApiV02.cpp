@@ -9783,6 +9783,7 @@ void LocApiV02::injectFeatureConfig() {
     // only set sap_mode if it is not modem default
     if (strcmp(conf_feature_sap, "MODEM_DEFAULT") != 0) {
         qmiLocSetPremiumServicesCfgReqMsgT_v02 premiumCfgReq = {};
+        premiumCfgReq.premiumServiceType = eQMI_LOC_PREMIUM_SERVICE_SAP_V02;
         if (strcmp(conf_feature_sap, "BASIC") == 0) {
             premiumCfgReq.premiumServiceCfg = eQMI_LOC_PREMIUM_SERVICE_ENABLED_BASIC_V02;
         } else if (strcmp(conf_feature_sap, "PREMIUM") == 0 ||
