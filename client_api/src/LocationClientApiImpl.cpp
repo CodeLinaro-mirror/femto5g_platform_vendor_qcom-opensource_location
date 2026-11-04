@@ -2293,7 +2293,7 @@ void LocationClientApiImpl::startPositionSession(
         void proc() const {
             std::lock_guard<std::recursive_mutex> lock(mApiImpl->mStartPosRequestResponseMutex);
             if (mApiImpl->mPositionSessionResponseCbPending) {
-                mApiImpl->mLocationCbs.responseCb(::LOCATION_ERROR_ALREADY_STARTED, 0);
+                mCallbacksOption.responseCb(::LOCATION_ERROR_ALREADY_STARTED, 0);
                 return;
             }
             if (mApiImpl->isInBatching()) {
