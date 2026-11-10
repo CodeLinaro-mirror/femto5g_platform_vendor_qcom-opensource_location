@@ -546,6 +546,8 @@ public:
 #endif
   virtual void configPrecisePositioning(PreciseType preciseType, bool enable,
           LocApiResponse* adapterResponse=nullptr);
+  void convertQmiOsnmaStateToNavMsgAuthStatus(
+        const qmiLocGetOsnmaStateIndMsgT_v02& ind, NavMsgAuthStatus& out);
   /* Requests for SV/Constellation Control */
   virtual LocationError setBlacklistSvSync(const GnssSvIdConfig& config);
   virtual void setBlacklistSv(const GnssSvIdConfig& config,
@@ -568,6 +570,8 @@ public:
 
   virtual void setNtnConfigSignalMask(GnssSignalTypeMask gpsSignalTypeConfigMask,
           LocApiResponse* adapterResponse = nullptr);
+  virtual void getNavMsgAuthStatus(GnssSvType svType, uint32_t sessionId,
+          LocApiResponse* adapterResponse=nullptr);
 
   virtual void getConstellationMultiBandConfig(uint32_t sessionId,
                                       LocApiResponse* adapterResponse=nullptr);

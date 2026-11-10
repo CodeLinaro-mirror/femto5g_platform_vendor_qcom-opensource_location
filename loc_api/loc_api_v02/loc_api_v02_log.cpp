@@ -144,6 +144,7 @@ DECLARE_TBL(loc_v02_event_name) =
    {QMI_LOC_SET_NTN_STATUS_REQ_V02, "SET_NTN_STATUS"},
    {QMI_LOC_GET_NTN_STATUS_REQ_V02, "GET_NTN_STATUS"},
    {QMI_LOC_SET_PRECISE_SESSION_CONFIG_REQ_V02, "SET_PRECISE_SESSION_CONFIG"},
+   {QMI_LOC_GET_OSNMA_STATE_REQ_V02, "GET_OSNMA_STATE"},
    // Please note, as req, resp, ind has same enum, only one entry need to be added in above table
 };
 
