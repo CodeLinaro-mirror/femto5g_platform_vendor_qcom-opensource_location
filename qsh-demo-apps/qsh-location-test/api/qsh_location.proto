@@ -131,33 +131,24 @@ message qsh_location_ack
 enum qsh_location_session_status
 {
   option (nanopb_enumopt).long_names = false;
-
   // Session was successful
   QSH_LOCATION_SESS_STATUS_SUCCESS = 0;
-
   // Session is still in progress; further position reports are generated
   // until either the fix criteria specified by the client are met or the
   // client response timeout occurs
   QSH_LOCATION_SESS_STATUS_IN_PROGRESS = 1;
-
   // Session failed
   QSH_LOCATION_SESS_STATUS_GENERAL_FAILURE = 2;
-
   // Position request failed because the session timed out
   QSH_LOCATION_SESS_STATUS_TIMEOUT = 3;
-
   // Position request failed because the session was ended by the user
   QSH_LOCATION_SESS_STATUS_USER_END = 4;
-
   // Position request failed due to bad parameters in the request
   QSH_LOCATION_SESS_STATUS_BAD_PARAMETER = 5;
-
   // Postion request failed because the phone is offline
   QSH_LOCATION_SESS_STATUS_PHONE_OFFLINE = 6;
-
   // Postion request failed because the engine is locked
   QSH_LOCATION_SESS_STATUS_ENGINE_LOCKED = 7;
-
   // The GNSS engine is unlocked
   QSH_LOCATION_SESS_STATUS_ENGINE_UNLOCKED = 8;
 }
