@@ -10,7 +10,7 @@ requiredlibs = \
     $(GPSUTILS_LIBS) \
     -lprotobuf-lite
 
-if USE_EXTERNAL_AP
+if LOC_EXTERNAL_AP_INC
 AM_CFLAGS += \
     $(ABSEIL_LOG_CFLAGS) \
     $(ABSEIL_CHECK_CFLAGS)
@@ -21,7 +21,9 @@ requiredlibs += \
     -labsl_strings \
     -labsl_base \
     -labsl_base
-else
+endif
+
+if !USE_EXTERNAL_AP
 AM_CFLAGS += \
      -Dstrlcpy=g_strlcpy \
      -Dstrlcat=g_strlcat
