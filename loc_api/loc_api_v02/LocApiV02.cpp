@@ -73,6 +73,9 @@ using namespace loc_core;
 /* Default session id ; TBD needs incrementing for each */
 #define LOC_API_V02_DEF_SESSION_ID (1)
 
+/* QMI request id of the distance based tracking session, GnssAdapter allows only one */
+#define LOC_DBT_REQ_ID (1)
+
 /* GPS week unknown*/
 #define C_GPS_WEEK_UNKNOWN      (65535)
 
@@ -10849,14 +10852,7 @@ LocApiV02::startDistanceBasedTracking(uint32_t sessionId,
     memset(&start_dbt_ind, 0, sizeof(start_dbt_ind));
 
     // request id
-    if (sessionId > 0xFF) {
-        LOC_LOGe("sessionId: %" PRIu32 " is greater than 0xFF, cannot start DBT", sessionId);
-        if (NULL != adapterResponse) {
-            adapterResponse->returnToSender(LOCATION_ERROR_INVALID_PARAMETER);
-        }
-        return;
-    }
-    start_dbt_req.reqId = static_cast<uint8_t>(sessionId);
+    start_dbt_req.reqId = LOC_DBT_REQ_ID;
 
     // distance
     start_dbt_req.minDistance = options.minDistance;
@@ -10917,14 +10913,7 @@ LocApiV02::stopDistanceBasedTracking(uint32_t sessionId, LocApiResponse* adapter
     memset(&stop_dbt_req, 0, sizeof(stop_dbt_req));
     memset(&stop_dbt_Ind, 0, sizeof(stop_dbt_Ind));
 
-    if (sessionId > 0xFF) {
-        LOC_LOGe("sessionId: %" PRIu32 " is greater than 0xFF, cannot stop DBT", sessionId);
-        if (NULL != adapterResponse) {
-            adapterResponse->returnToSender(LOCATION_ERROR_INVALID_PARAMETER);
-        }
-        return;
-    }
-    stop_dbt_req.reqId = static_cast<uint8_t>(sessionId);
+    stop_dbt_req.reqId = LOC_DBT_REQ_ID;
 
     req_union.pStopDbtReq = &stop_dbt_req;
 
@@ -11564,7 +11553,8 @@ void LocApiV02::onDbtPosReportEvent(
         }
     }
 
-    LOC_LOGd("DBT position: lat=%f lon=%f unc=%f posType=%d",
+    LOC_LOGd("DBT position: reqId=%u lat=%f lon=%f unc=%f posType=%d",
+             pDbtPosReport->reqId,
              location.gpsLocation.latitude,
              location.gpsLocation.longitude,
              location.gpsLocation.accuracy,
