@@ -72,23 +72,6 @@ using namespace loc_core;
 /* Default session id ; TBD needs incrementing for each */
 #define LOC_API_V02_DEF_SESSION_ID (1)
 
-/* UMTS CP Address key*/
-#define LOC_NI_NOTIF_KEY_ADDRESS           "Address"
-
-/* GPS SV Id offset */
-#define GPS_SV_ID_OFFSET        (1)
-
-/* GLONASS SV Id offset */
-#define GLONASS_SV_ID_OFFSET    (65)
-
-/* SV ID range */
-#define SV_ID_RANGE             (32)
-
-#define BDS_SV_ID_OFFSET         (201)
-
-/* BeiDou SV ID RANGE*/
-#define BDS_SV_ID_RANGE          QMI_LOC_DELETE_MAX_BDS_SV_INFO_LENGTH_V02
-
 /* GPS week unknown*/
 #define C_GPS_WEEK_UNKNOWN      (65535)
 
@@ -110,11 +93,6 @@ using namespace loc_core;
 
 /* speed of light */
 #define SPEED_OF_LIGHT          299792458.0
-
-#define MAX_SV_CNT_SUPPORTED_IN_ONE_CONSTELLATION 64
-
-/* the time, in seconds, to wait for user response for NI  */
-#define LOC_NI_NO_RESPONSE_TIME 20
 
 #define LAT_LONG_TO_RADIANS .000005364418
 #define GF_RESPONSIVENESS_THRESHOLD_MSEC_HIGH   120000 //2 mins
@@ -212,6 +190,7 @@ static void globalEventCb(locClientHandleType clientHandle,
     switch (eventId) {
     case QMI_LOC_EVENT_POSITION_REPORT_IND_V02:
     case QMI_LOC_EVENT_UNPROPAGATED_POSITION_REPORT_IND_V02:
+    case QMI_LOC_EVENT_NMEA_IND_V02:
     case QMI_LOC_EVENT_GNSS_SV_INFO_IND_V02:
     case QMI_LOC_EVENT_GNSS_MEASUREMENT_REPORT_IND_V02:
     case QMI_LOC_EVENT_SV_POLYNOMIAL_REPORT_IND_V02:
@@ -405,6 +384,7 @@ LocApiV02 :: open(LOC_API_ADAPTER_EVENT_MASK_T mask)
         clientHandle == LOC_CLIENT_INVALID_HANDLE_VALUE )
     {
       mMask = 0;
+      mNmeaMask = 0;
       mQmiMask = 0;
       LOC_LOGe ("locClientOpen failed, status = %s",
                 loc_get_v02_client_status_name(status));
@@ -563,6 +543,7 @@ locClientEventMaskType LocApiV02 :: adjustLocClientEventMask(locClientEventMaskT
         locClientEventMaskType clearMask = QMI_LOC_EVENT_MASK_POSITION_REPORT_V02 |
                                            QMI_LOC_EVENT_MASK_UNPROPAGATED_POSITION_REPORT_V02 |
                                            QMI_LOC_EVENT_MASK_GNSS_SV_INFO_V02 |
+                                           QMI_LOC_EVENT_MASK_NMEA_V02 |
                                            QMI_LOC_EVENT_MASK_ENGINE_STATE_V02 |
                                            QMI_LOC_EVENT_MASK_GNSS_MEASUREMENT_REPORT_V02 |
                                            QMI_LOC_EVENT_MASK_GNSS_NHZ_MEASUREMENT_REPORT_V02 |
@@ -1224,110 +1205,6 @@ LocApiV02::deleteAidingData(const GnssAidingData& data, LocApiResponse *adapterR
   }));
 }
 
-/* send NI user repsonse to the engine */
-void
-LocApiV02::informNiResponse(GnssNiResponse userResponse, const void* passThroughData)
-{
-    sendMsg(new LocApiMsg([this, userResponse, passThroughData] () {
-
-        LocationError err = LOCATION_ERROR_SUCCESS;
-        locClientReqUnionType req_union;
-        locClientStatusEnumType status;
-        qmiLocNiUserRespReqMsgT_v02 ni_resp;
-        qmiLocNiUserRespIndMsgT_v02 ni_resp_ind;
-
-        qmiLocEventNiNotifyVerifyReqIndMsgT_v02 *request_pass_back =
-            (qmiLocEventNiNotifyVerifyReqIndMsgT_v02 *)passThroughData;
-
-        memset(&ni_resp,0, sizeof(ni_resp));
-
-        memset(&ni_resp_ind,0, sizeof(ni_resp_ind));
-
-        switch (userResponse) {
-        case GNSS_NI_RESPONSE_ACCEPT:
-            ni_resp.userResp = eQMI_LOC_NI_LCS_NOTIFY_VERIFY_ACCEPT_V02;
-            break;
-        case GNSS_NI_RESPONSE_DENY:
-            ni_resp.userResp = eQMI_LOC_NI_LCS_NOTIFY_VERIFY_DENY_V02;
-            break;
-        case GNSS_NI_RESPONSE_NO_RESPONSE:
-            ni_resp.userResp = eQMI_LOC_NI_LCS_NOTIFY_VERIFY_NORESP_V02;
-            break;
-        default:
-            err = LOCATION_ERROR_INVALID_PARAMETER;
-            free((void *)passThroughData);
-            return;
-        }
-
-        LOC_LOGV("informNiResponse: user response: %d", ni_resp.userResp);
-
-        ni_resp.notificationType = request_pass_back->notificationType;
-
-        // copy SUPL payload from request
-        if (1 == request_pass_back->NiSuplInd_valid) {
-            ni_resp.NiSuplPayload_valid = 1;
-            memcpy(&(ni_resp.NiSuplPayload),
-                   &(request_pass_back->NiSuplInd),
-                   sizeof(qmiLocNiSuplNotifyVerifyStructT_v02));
-        }
-        // should this be an "else if"?? we don't need to decide
-
-        // copy UMTS-CP payload from request
-        if (1 == request_pass_back->NiUmtsCpInd_valid) {
-            ni_resp.NiUmtsCpPayload_valid = 1;
-            memcpy(&(ni_resp.NiUmtsCpPayload),
-                   &(request_pass_back->NiUmtsCpInd),
-                   sizeof(qmiLocNiUmtsCpNotifyVerifyStructT_v02));
-        }
-
-        //copy Vx payload from the request
-        if (1 == request_pass_back->NiVxInd_valid) {
-            ni_resp.NiVxPayload_valid = 1;
-            memcpy(&(ni_resp.NiVxPayload),
-                   &(request_pass_back->NiVxInd),
-                   sizeof(qmiLocNiVxNotifyVerifyStructT_v02));
-        }
-
-        // copy Vx service interaction payload from the request
-        if (1 == request_pass_back->NiVxServiceInteractionInd_valid) {
-            ni_resp.NiVxServiceInteractionPayload_valid = 1;
-            memcpy(&(ni_resp.NiVxServiceInteractionPayload),
-                   &(request_pass_back->NiVxServiceInteractionInd),
-                   sizeof(qmiLocNiVxServiceInteractionStructT_v02));
-        }
-
-        // copy Network Initiated SUPL Version 2 Extension
-        if (1 == request_pass_back->NiSuplVer2ExtInd_valid) {
-            ni_resp.NiSuplVer2ExtPayload_valid = 1;
-            memcpy(&(ni_resp.NiSuplVer2ExtPayload),
-                   &(request_pass_back->NiSuplVer2ExtInd),
-                   sizeof(qmiLocNiSuplVer2ExtStructT_v02));
-        }
-
-        // copy SUPL Emergency Notification
-        if (request_pass_back->suplEmergencyNotification_valid) {
-            ni_resp.suplEmergencyNotification_valid = 1;
-            memcpy(&(ni_resp.suplEmergencyNotification),
-                   &(request_pass_back->suplEmergencyNotification),
-                   sizeof(qmiLocEmergencyNotificationStructT_v02));
-        }
-
-        req_union.pNiUserRespReq = &ni_resp;
-
-        status = locSyncSendReq(QMI_LOC_NI_USER_RESPONSE_REQ_V02,
-                                req_union, LOC_ENGINE_SYNC_REQUEST_TIMEOUT,
-                                QMI_LOC_NI_USER_RESPONSE_IND_V02,
-                                &ni_resp_ind);
-
-        if (status != eLOC_CLIENT_SUCCESS ||
-                eQMI_LOC_SUCCESS_V02 != ni_resp_ind.status) {
-            err = LOCATION_ERROR_GENERAL_FAILURE;
-        }
-
-        free((void *)passThroughData);
-    }));
-}
-
 void
 LocApiV02::registerMasterClient()
 {
@@ -1630,6 +1507,36 @@ LocApiV02::setSUPLVersionSync(GnssConfigSuplVersion version)
   }
 
   return err;
+}
+
+/* set the NMEA types mask */
+enum loc_api_adapter_err LocApiV02 :: setNMEATypesSync(uint32_t typesMask)
+{
+  locClientStatusEnumType result = eLOC_CLIENT_SUCCESS;
+  locClientReqUnionType req_union;
+
+  qmiLocSetNmeaTypesReqMsgT_v02 setNmeaTypesReqMsg;
+  qmiLocSetNmeaTypesIndMsgT_v02 setNmeaTypesIndMsg;
+
+  LOC_LOGd("setNMEATypes, mask = 0x%X", typesMask);
+
+  if (typesMask != mNmeaMask) {
+      memset(&setNmeaTypesReqMsg, 0, sizeof(setNmeaTypesReqMsg));
+      memset(&setNmeaTypesIndMsg, 0, sizeof(setNmeaTypesIndMsg));
+
+      setNmeaTypesReqMsg.nmeaSentenceType = typesMask;
+
+      req_union.pSetNmeaTypesReq = &setNmeaTypesReqMsg;
+
+      result = locSyncSendReq(QMI_LOC_SET_NMEA_TYPES_REQ_V02,
+                              req_union, LOC_ENGINE_SYNC_REQUEST_TIMEOUT,
+                              QMI_LOC_SET_NMEA_TYPES_IND_V02,
+                              &setNmeaTypesIndMsg);
+
+      mNmeaMask = typesMask;
+  }
+
+  return convertErr(result);
 }
 
 /* set the configuration for LTE positioning profile (LPP) */
@@ -2266,6 +2173,7 @@ void LocApiV02 :: reportPosition (
     location.size = sizeof(location);
     location.unpropagatedPosition = unpropagatedPosition;
     GnssDataNotification dataNotify = {};
+    int msInWeek = -1;
     uint16_t meaAvailForPVT[eQMI_LOC_SV_SYSTEM_NAVIC_V02] = {};
 
     GpsLocationExtended locationExtended;
@@ -2295,8 +2203,10 @@ void LocApiV02 :: reportPosition (
 
     // Process the position from final and intermediate reports
     memset(&dataNotify, 0, sizeof(dataNotify));
+    msInWeek = (int)location_report_ptr->gpsTime.gpsTimeOfWeekMs;
 
     if (location_report_ptr->jammerIndicatorListExt_valid) {
+        msInWeek = -2;
         for (uint32_t i = 0; i < location_report_ptr->jammerIndicatorListExt_len; i++) {
             int signalId = log2(location_report_ptr->jammerIndicatorListExt[i].gnssSignalType);
             if (signalId < GNSS_LOC_MAX_NUMBER_OF_SIGNAL_TYPES) {
@@ -2309,11 +2219,23 @@ void LocApiV02 :: reportPosition (
                     -(double)location_report_ptr->jammerIndicatorListExt[i].bpMetricDb / 100.0;
                 dataNotify.jammerInd[signalId] =
                     (double)location_report_ptr->jammerIndicatorListExt[i].bpMetricDb / 100.0;
+                msInWeek = -1;
             }
         }
     } else if (location_report_ptr->jammerIndicatorList_valid) {
         LOC_LOGa("jammerIndicator is present len=%d",
                  location_report_ptr->jammerIndicatorList_len);
+        /* msInWeek is used to indicate if jammer indicator is present in this message.
+           The appropriate action will be taken in GnssAdapter
+           There are three cases as follows:
+           1. jammer is not present (old modem image that doesn't support this) then
+              msInWeek is set above, has a value >=0 and it is used in GnssAdapter to
+              validate when parsing jammer value from NMEA debug message
+           2. jammer is present and at least one satellite has a valid value, then
+              msInWeek is -1
+           3. jammer is present, but the values for all satellites are invalid
+              (GNSS_INVALID_JAMMER_IND) then msInWeek is -2 */
+        msInWeek = -2;
         for (uint32_t i = 1; i < location_report_ptr->jammerIndicatorList_len; i++) {
             dataNotify.gnssDataMask[i-1] = 0;
             dataNotify.agc[i-1] = 0.0;
@@ -2329,6 +2251,7 @@ void LocApiV02 :: reportPosition (
                         -(double)location_report_ptr->jammerIndicatorList[i].bpMetricDb / 100.0;
                 dataNotify.jammerInd[i-1] =
                         (double)location_report_ptr->jammerIndicatorList[i].bpMetricDb / 100.0;
+                msInWeek = -1;
             }
         }
     } else {
@@ -2361,7 +2284,7 @@ void LocApiV02 :: reportPosition (
                 }
             }
         } else {
-            LocApiBase::reportData(dataNotify);
+            LocApiBase::reportData(dataNotify, msInWeek);
         }
 
         // Time stamp (UTC)
@@ -3082,7 +3005,7 @@ void LocApiV02 :: reportPosition (
         LocApiBase::reportPosition(location,
                                    locationExtended,
                                    sessStatus,
-                                   locationExtended.tech_mask, &dataNotify);
+                                   locationExtended.tech_mask, &dataNotify, msInWeek);
     }
     else
     {
@@ -3090,7 +3013,7 @@ void LocApiV02 :: reportPosition (
                                    locationExtended,
                                    LOC_SESS_FAILURE,
                                    LOC_POS_TECH_MASK_DEFAULT,
-                                   &dataNotify);
+                                   &dataNotify, msInWeek);
     }
 }
 
@@ -4899,6 +4822,40 @@ void LocApiV02 :: reportEngineState (
 
 #define ATL_OPEN_WAIT_DEFAULT_TIMEOUT_MSEC 15000
 #define ATL_CLOSE_WAIT_DEFAULT_TIMEOUT_MSEC 5000
+
+/* convert NMEA report to loc eng format and send the converted
+   report to loc eng */
+void LocApiV02 :: reportNmea (
+  const qmiLocEventNmeaIndMsgT_v02 *nmea_report_ptr)
+{
+    if (NULL == nmea_report_ptr) {
+        return;
+    }
+
+    const char* p_nmea = NULL;
+    uint32_t q_nmea_len = 0;
+
+    if (nmea_report_ptr->expandedNmea_valid) {
+        p_nmea = nmea_report_ptr->expandedNmea;
+        q_nmea_len = strlen(nmea_report_ptr->expandedNmea);
+        if (q_nmea_len > QMI_LOC_EXPANDED_NMEA_STRING_MAX_LENGTH_V02) {
+            q_nmea_len = QMI_LOC_EXPANDED_NMEA_STRING_MAX_LENGTH_V02;
+        }
+    }
+    else
+    {
+        p_nmea = nmea_report_ptr->nmea;
+        q_nmea_len = strlen(nmea_report_ptr->nmea);
+        if (q_nmea_len > QMI_LOC_NMEA_STRING_MAX_LENGTH_V02) {
+            q_nmea_len = QMI_LOC_NMEA_STRING_MAX_LENGTH_V02;
+        }
+    }
+
+    if ((NULL != p_nmea) && (q_nmea_len > 0)) {
+        LocApiBase::reportNmea(p_nmea, q_nmea_len);
+    }
+}
+
 /* convert and report an ATL request to loc engine */
 void LocApiV02 :: reportAtlRequest(
   const qmiLocEventLocationServerConnectionReqIndMsgT_v02 * server_request_ptr)
@@ -4967,131 +4924,63 @@ void LocApiV02 :: reportAtlRequest(
 void LocApiV02 :: reportNiRequest(
     const qmiLocEventNiNotifyVerifyReqIndMsgT_v02 *ni_req_ptr)
 {
-    GnssNiNotification notif = {};
-    notif.messageEncoding = GNSS_NI_ENCODING_TYPE_NONE ;
-    notif.requestorEncoding = GNSS_NI_ENCODING_TYPE_NONE;
-    notif.timeoutResponse = GNSS_NI_RESPONSE_NO_RESPONSE;
-    notif.timeout = LOC_NI_NO_RESPONSE_TIME;
+    LOC_LOGd("notif type: %d, supl es: %d", ni_req_ptr->notificationType,
+            ni_req_ptr->suplEmergencyNotification_valid);
+    //Accept NI when privacy overrides or no notify/verify required
+    if ((ni_req_ptr->notificationType == eQMI_LOC_NI_USER_NOTIFY_VERIFY_PRIVACY_OVERRIDE_V02) ||
+            (ni_req_ptr->notificationType == eQMI_LOC_NI_USER_NO_NOTIFY_NO_VERIFY_V02) ||
+            // for notify only or notify/verify allow no resp, ack back to modem,
+            // no need to display the dialog
+            (ni_req_ptr->notificationType == eQMI_LOC_NI_USER_NOTIFY_ONLY_V02) ||
+            (ni_req_ptr->notificationType == eQMI_LOC_NI_USER_NOTIFY_VERIFY_ALLOW_NO_RESP_V02)) {
+        sendMsg(new LocApiMsg([this, request_pass_back = *ni_req_ptr] () {
+            locClientReqUnionType req_union;
+            qmiLocNiUserRespReqMsgT_v02 ni_resp = {};
+            qmiLocNiUserRespIndMsgT_v02 ni_resp_ind = {};
+            ni_resp.userResp = eQMI_LOC_NI_LCS_NOTIFY_VERIFY_ACCEPT_V02;
+            LOC_LOGd("ACCEPT privacy override and no notify/verify NI request or allow no resp");
+            ni_resp.notificationType = request_pass_back.notificationType;
 
-    /* Handle Vx request */
-    if (1 == ni_req_ptr->NiVxInd_valid) {
-        const qmiLocNiVxNotifyVerifyStructT_v02 *vx_req = &(ni_req_ptr->NiVxInd);
-
-        notif.type = GNSS_NI_TYPE_VOICE;
-
-        // Requestor ID, the requestor id recieved is NULL terminated
-        hexcode(notif.requestor, sizeof notif.requestor,
-                (char *)vx_req->requestorId, vx_req->requestorId_len );
-    }
-
-    /* Handle UMTS CP request*/
-    else if (1 == ni_req_ptr->NiUmtsCpInd_valid) {
-        const qmiLocNiUmtsCpNotifyVerifyStructT_v02 *umts_cp_req =
-            &ni_req_ptr->NiUmtsCpInd;
-
-        notif.type = GNSS_NI_TYPE_CONTROL_PLANE;
-
-        /* notificationText should always be a NULL terminated string */
-        hexcode(notif.message, sizeof notif.message,
-                (char *)umts_cp_req->notificationText,
-                umts_cp_req->notificationText_len);
-
-        /* Store requestor ID */
-        hexcode(notif.requestor, sizeof(notif.requestor),
-                (char *)umts_cp_req->requestorId.codedString,
-                umts_cp_req->requestorId.codedString_len);
-
-        /* convert encodings */
-        notif.messageEncoding = convertNiEncoding(umts_cp_req->dataCodingScheme);
-
-        notif.requestorEncoding =
-            convertNiEncoding(umts_cp_req->requestorId.dataCodingScheme);
-
-        /* LCS address (using extras field) */
-        if (0 != umts_cp_req->clientAddress_len) {
-            char lcs_addr[32]; // Decoded LCS address for UMTS CP NI
-
-            // Copy LCS Address into notif.extras in the format: Address = 012345
-            strlcat(notif.extras, LOC_NI_NOTIF_KEY_ADDRESS, sizeof (notif.extras));
-            strlcat(notif.extras, " = ", sizeof notif.extras);
-            int addr_len = 0;
-            const char *address_source = NULL;
-            address_source = (char *)umts_cp_req->clientAddress;
-            // client Address is always NULL terminated
-            addr_len = decodeAddress(lcs_addr, sizeof(lcs_addr), address_source,
-                                     umts_cp_req->clientAddress_len);
-
-            // The address is ASCII string
-            if (addr_len) {
-                strlcat(notif.extras, lcs_addr, sizeof notif.extras);
+            // copy SUPL payload from request
+            if (1 == request_pass_back.NiSuplInd_valid) {
+                ni_resp.NiSuplPayload_valid = 1;
+                memcpy(&(ni_resp.NiSuplPayload),
+                       &(request_pass_back.NiSuplInd),
+                       sizeof(qmiLocNiSuplNotifyVerifyStructT_v02));
             }
-        }
-    } else if (1 == ni_req_ptr->NiSuplInd_valid) {
-        const qmiLocNiSuplNotifyVerifyStructT_v02 *supl_req =
-            &ni_req_ptr->NiSuplInd;
 
-        notif.type = GNSS_NI_TYPE_SUPL;
+            // copy UMTS-CP payload from request
+            if (1 == request_pass_back.NiUmtsCpInd_valid) {
+                ni_resp.NiUmtsCpPayload_valid = 1;
+                memcpy(&(ni_resp.NiUmtsCpPayload),
+                       &(request_pass_back.NiUmtsCpInd),
+                       sizeof(qmiLocNiUmtsCpNotifyVerifyStructT_v02));
+            }
 
-        // Client name
-        if (supl_req->valid_flags & QMI_LOC_SUPL_CLIENT_NAME_MASK_V02) {
-            hexcode(notif.message, sizeof(notif.message),
-                    (char *)supl_req->clientName.formattedString,
-                    supl_req->clientName.formattedString_len);
-            LOC_LOGv("SUPL NI: client_name: %s \n", notif.message);
-        } else {
-            LOC_LOGv("SUPL NI: client_name not present.");
-        }
+            // copy Network Initiated SUPL Version 2 Extension
+            if (1 == request_pass_back.NiSuplVer2ExtInd_valid) {
+                ni_resp.NiSuplVer2ExtPayload_valid = 1;
+                memcpy(&(ni_resp.NiSuplVer2ExtPayload),
+                       &(request_pass_back.NiSuplVer2ExtInd),
+                       sizeof(qmiLocNiSuplVer2ExtStructT_v02));
+            }
 
-        // Requestor ID
-        if (supl_req->valid_flags & QMI_LOC_SUPL_REQUESTOR_ID_MASK_V02) {
-            hexcode(notif.requestor, sizeof notif.requestor,
-                    (char*)supl_req->requestorId.formattedString,
-                    supl_req->requestorId.formattedString_len);
+            // copy SUPL Emergency Notification
+            if (request_pass_back.suplEmergencyNotification_valid) {
+                ni_resp.suplEmergencyNotification_valid = 1;
+                memcpy(&(ni_resp.suplEmergencyNotification),
+                       &(request_pass_back.suplEmergencyNotification),
+                       sizeof(qmiLocEmergencyNotificationStructT_v02));
+            }
 
-            LOC_LOGv("SUPL NI: requestor: %s", notif.requestor);
-        } else {
-            LOC_LOGv("SUPL NI: requestor not present.");
-        }
+            req_union.pNiUserRespReq = &ni_resp;
 
-        // Encoding type
-        if (supl_req->valid_flags & QMI_LOC_SUPL_DATA_CODING_SCHEME_MASK_V02) {
-            notif.messageEncoding = convertNiEncoding(supl_req->dataCodingScheme);
-            notif.requestorEncoding = convertNiEncoding(supl_req->dataCodingScheme);
-        } else {
-            notif.messageEncoding = notif.requestorEncoding = GNSS_NI_ENCODING_TYPE_NONE;
-        }
+            locSyncSendReq(QMI_LOC_NI_USER_RESPONSE_REQ_V02,
+                                    req_union, LOC_ENGINE_SYNC_REQUEST_TIMEOUT,
+                                    QMI_LOC_NI_USER_RESPONSE_IND_V02,
+                                    &ni_resp_ind);
 
-        // ES SUPL
-        if (1 == ni_req_ptr->suplEmergencyNotification_valid) {
-            notif.type = GNSS_NI_TYPE_EMERGENCY_SUPL;
-        }
-    } //ni_req_ptr->NiSuplInd_valid == 1
-    else {
-        LOC_LOGe("unknown request event");
-        return;
-    }
-
-    // Set default_response & notify_flags
-    convertNiNotifyVerifyType(&notif, ni_req_ptr->notificationType);
-
-    qmiLocEventNiNotifyVerifyReqIndMsgT_v02 *ni_req_copy_ptr =
-        (qmiLocEventNiNotifyVerifyReqIndMsgT_v02 *)malloc(sizeof(*ni_req_copy_ptr));
-
-    LocInEmergency emergencyState = LOC_IN_EMERGENCY_UNKNOWN;
-
-    if (ni_req_ptr->isInEmergencySession_valid) {
-        emergencyState =
-            ni_req_ptr->isInEmergencySession ? LOC_IN_EMERGENCY_SET : LOC_IN_EMERGENCY_NOT_SET;
-    } else {
-        emergencyState = ni_req_ptr->suplEmergencyNotification_valid ?
-                LOC_IN_EMERGENCY_SET : LOC_IN_EMERGENCY_UNKNOWN;
-    }
-
-    if (NULL != ni_req_copy_ptr) {
-        memcpy(ni_req_copy_ptr, ni_req_ptr, sizeof(*ni_req_copy_ptr));
-        requestNiNotify(notif, (const void*)ni_req_copy_ptr, emergencyState);
-    } else {
-        LOC_LOGe("Error copying NI request");
+        }));
     }
 }
 
@@ -5118,69 +5007,6 @@ void LocApiV02 :: scaleAccuracyTo68PercentConfidence(
       }
     }
   }
-}
-
-/* convert Ni Encoding type from QMI_LOC to loc eng format */
-GnssNiEncodingType LocApiV02 ::convertNiEncoding(
-  qmiLocNiDataCodingSchemeEnumT_v02 loc_encoding)
-{
-   GnssNiEncodingType enc = GNSS_NI_ENCODING_TYPE_NONE;
-
-   switch (loc_encoding)
-   {
-     case eQMI_LOC_NI_SUPL_UTF8_V02:
-       enc = GNSS_NI_ENCODING_TYPE_UTF8;
-       break;
-     case eQMI_LOC_NI_SUPL_UCS2_V02:
-       enc = GNSS_NI_ENCODING_TYPE_UCS2;
-       break;
-     case eQMI_LOC_NI_SUPL_GSM_DEFAULT_V02:
-       enc = GNSS_NI_ENCODING_TYPE_GSM_DEFAULT;
-       break;
-     case eQMI_LOC_NI_SS_LANGUAGE_UNSPEC_V02:
-       enc = GNSS_NI_ENCODING_TYPE_GSM_DEFAULT; // SS_LANGUAGE_UNSPEC = GSM
-       break;
-     default:
-       break;
-   }
-
-   return enc;
-}
-
-/*convert NI notify verify type from QMI LOC to loc eng format*/
-bool LocApiV02 :: convertNiNotifyVerifyType (
-  GnssNiNotification *notif,
-  qmiLocNiNotifyVerifyEnumT_v02 notif_priv)
-{
-  switch (notif_priv)
-   {
-   case eQMI_LOC_NI_USER_NO_NOTIFY_NO_VERIFY_V02:
-      notif->options = 0;
-      break;
-
-   case eQMI_LOC_NI_USER_NOTIFY_ONLY_V02:
-      notif->options = GNSS_NI_OPTIONS_NOTIFICATION_BIT;
-      break;
-
-   case eQMI_LOC_NI_USER_NOTIFY_VERIFY_ALLOW_NO_RESP_V02:
-      notif->options = GNSS_NI_OPTIONS_NOTIFICATION_BIT | GNSS_NI_OPTIONS_VERIFICATION_BIT;
-      notif->timeoutResponse = GNSS_NI_RESPONSE_ACCEPT;
-      break;
-
-   case eQMI_LOC_NI_USER_NOTIFY_VERIFY_NOT_ALLOW_NO_RESP_V02:
-      notif->options = GNSS_NI_OPTIONS_NOTIFICATION_BIT | GNSS_NI_OPTIONS_VERIFICATION_BIT;
-      notif->timeoutResponse = GNSS_NI_RESPONSE_DENY;
-      break;
-
-   case eQMI_LOC_NI_USER_NOTIFY_VERIFY_PRIVACY_OVERRIDE_V02:
-      notif->options = GNSS_NI_OPTIONS_PRIVACY_OVERRIDE_BIT;
-      break;
-
-   default:
-      return false;
-   }
-
-   return true;
 }
 
 /* convert and report GNSS measurement data to loc eng */
@@ -5254,7 +5080,7 @@ void LocApiV02::reportGnssMeasurementData(
         if (gnss_measurement_report_ptr.nHzMeasurement_valid &&
             gnss_measurement_report_ptr.nHzMeasurement) {
             mGnssMeasurements->gnssSvMeasurementSet.isNhz = true;
-            measData.isNhz = true;
+            mGnssMeasurements->gnssMeasNotification.isNhz = true;
         }
         mCounter++;
     }
@@ -5325,8 +5151,13 @@ void LocApiV02::reportGnssMeasurementData(
     if (gnss_measurement_report_ptr.svMeasurement_valid) {
         if (gnss_measurement_report_ptr.svMeasurement_len != 0 &&
             gnss_measurement_report_ptr.svMeasurement_len <= QMI_LOC_SV_MEAS_LIST_MAX_SIZE_V02) {
+            // the array of measurements
+            if (0 == mGnssMeasurements->gnssMeasNotification.count) {
+                mAgcIsPresent = true;
+            }
             for (uint32_t index = 0; index < gnss_measurement_report_ptr.svMeasurement_len &&
-                    measData.count < GNSS_MEASUREMENTS_MAX; index++) {
+                    mGnssMeasurements->gnssMeasNotification.count < GNSS_MEASUREMENTS_MAX;
+                    index++) {
                 // convert refreshed measurements and save to measurementsNotify's array
                 if ((gnss_measurement_report_ptr.svMeasurement[index].validMeasStatusMask &
                      QMI_LOC_MASK_MEAS_STATUS_GNSS_FRESH_MEAS_STAT_BIT_VALID_V02) &&
@@ -5334,9 +5165,10 @@ void LocApiV02::reportGnssMeasurementData(
                          QMI_LOC_MASK_MEAS_STATUS_GNSS_FRESH_MEAS_VALID_V02) &&
                      !(gnss_measurement_report_ptr.svMeasurement[index].measurementStatus &
                          MEAS_STATUS_DONT_USE)) {
-                     convertGnssMeasurements(gnss_measurement_report_ptr,
-                                             index, false, validDgnssMeas, validMlInference);
-                     measData.count++;
+                    mAgcIsPresent &= convertGnssMeasurements(
+                        gnss_measurement_report_ptr,
+                        index, false, validDgnssMeas, validMlInference);
+                    mGnssMeasurements->gnssMeasNotification.count++;
                 } else {
                     LOC_LOGd("Measurements are stale, do not report");
                 }
@@ -5351,7 +5183,7 @@ void LocApiV02::reportGnssMeasurementData(
                     QMI_LOC_EXT_SV_MEAS_LIST_MAX_SIZE_V02) {
                 // the array of measurements
                 for (uint32_t index = 0; index < gnss_measurement_report_ptr.extSvMeasurement_len
-                        && measData.count < GNSS_MEASUREMENTS_MAX;
+                        && mGnssMeasurements->gnssMeasNotification.count < GNSS_MEASUREMENTS_MAX;
                         index++) {
                     // convert refreshed measurements and save to measurementsNotify's array
                     if ((gnss_measurement_report_ptr.extSvMeasurement[index].validMeasStatusMask &
@@ -5360,9 +5192,10 @@ void LocApiV02::reportGnssMeasurementData(
                             QMI_LOC_MASK_MEAS_STATUS_GNSS_FRESH_MEAS_VALID_V02) &&
                         !(gnss_measurement_report_ptr.svMeasurement[index].measurementStatus &
                             MEAS_STATUS_DONT_USE)) {
-                        convertGnssMeasurements(gnss_measurement_report_ptr,
-                                                index, true, validDgnssMeas, validMlInference);
-                        measData.count++;
+                        mAgcIsPresent &= convertGnssMeasurements(
+                            gnss_measurement_report_ptr,
+                            index, true, validDgnssMeas, validMlInference);
+                        mGnssMeasurements->gnssMeasNotification.count++;
                     }
                     else {
                         LOC_LOGa("Measurements are stale, do not report");
@@ -5374,29 +5207,39 @@ void LocApiV02::reportGnssMeasurementData(
 
     // AGC
     uint32_t temp;
-    uint32_t agcCount = measData.agcCount;
-    convertJammerIndicator(gnss_measurement_report_ptr,
-                           measData.gnssAgc[agcCount].agcLevelDb,
-                           temp, false);
+    mAgcIsPresent = convertJammerIndicator(gnss_measurement_report_ptr,
+            mGnssMeasurements->gnssMeasNotification.
+                    gnssAgc[mGnssMeasurements->gnssMeasNotification.agcCount].agcLevelDb, temp);
     convertSvType(gnss_measurement_report_ptr,
-                  measData.gnssAgc[agcCount].svType);
+                  mGnssMeasurements->gnssMeasNotification.
+                            gnssAgc[mGnssMeasurements->gnssMeasNotification.agcCount].svType);
 
     if (gnss_measurement_report_ptr.gnssSignalType_valid) {
-        measData.gnssAgc[agcCount].carrierFrequencyHz =
-               convertSignalTypeToCarrierFrequency(gnss_measurement_report_ptr.gnssSignalType, 8);
+        mGnssMeasurements->gnssMeasNotification.
+                gnssAgc[mGnssMeasurements->gnssMeasNotification.agcCount].
+                        carrierFrequencyHz = convertSignalTypeToCarrierFrequency(
+                                gnss_measurement_report_ptr.gnssSignalType, 8);
     } else {
-        measData.gnssAgc[agcCount].carrierFrequencyHz =
-            CarrierFrequencies[measData.gnssAgc[agcCount].svType];
+        mGnssMeasurements->gnssMeasNotification.
+                gnssAgc[mGnssMeasurements->gnssMeasNotification.agcCount].
+                        carrierFrequencyHz =
+                                CarrierFrequencies[mGnssMeasurements->gnssMeasNotification.
+                                        gnssAgc[mGnssMeasurements->gnssMeasNotification.
+                                                agcCount].svType];
     }
     LOC_LOGa("agcCount = %d, agcLevelDb = %.2f, svType = %d, carrierFrequencyHz = %.2f",
-             agcCount, measData.gnssAgc[agcCount].agcLevelDb,
-             measData.gnssAgc[agcCount].svType,
-             measData.gnssAgc[agcCount].carrierFrequencyHz);
-    measData.agcCount++;
+             mGnssMeasurements->gnssMeasNotification.agcCount,
+             mGnssMeasurements->gnssMeasNotification.
+                    gnssAgc[mGnssMeasurements->gnssMeasNotification.agcCount].agcLevelDb,
+             mGnssMeasurements->gnssMeasNotification.
+                    gnssAgc[mGnssMeasurements->gnssMeasNotification.agcCount].svType,
+             mGnssMeasurements->gnssMeasNotification.
+                    gnssAgc[mGnssMeasurements->gnssMeasNotification.agcCount].carrierFrequencyHz);
+    mGnssMeasurements->gnssMeasNotification.agcCount++;
     if (gnss_measurement_report_ptr.maxMessageNum == gnss_measurement_report_ptr.seqNum &&
             !mGnssMeasurements->gnssSvMeasurementSet.isNhz) {
         // Copy only required information
-        GnssMeasurementsNotification &measInfo = measData;
+        GnssMeasurementsNotification &measInfo = mGnssMeasurements->gnssMeasNotification;
         m1HzMeasurementsInfo.clock.flags = measInfo.clock.flags;
         m1HzMeasurementsInfo.clock.timeNs = measInfo.clock.timeNs;
         m1HzMeasurementsInfo.clock.fullBiasNs = measInfo.clock.fullBiasNs;
@@ -5414,6 +5257,7 @@ void LocApiV02::reportGnssMeasurementData(
 
         measData.isFullTracking = mIsFullTracking;
 
+        mGnssMeasurements->gnssMeasNotification.isFullTracking = mIsFullTracking;
         //AGC Status
         GnssMeasurementsNotification& measurementsNotify = mGnssMeasurements->gnssMeasNotification;
         if (gnss_measurement_report_ptr.agcStatus_valid) {
@@ -5633,6 +5477,11 @@ void LocApiV02::setGnssBiasesForL1CA() {
 void LocApiV02 ::reportSvMeasurementInternal() {
 
     if (mGnssMeasurements) {
+        // calling the base
+        if (mAgcIsPresent) {
+            /* If we can get AGC from QMI LOC there is no need to get it from NMEA */
+            mMsInWeek = -1;
+        }
         if (mGnssMeasurements->gnssSvMeasurementSet.isNhz) {
             mPrevNhzSlipCountMap = mCurrentCycleSlipCountMapNHz;
             //Clear current epoch data
@@ -5679,16 +5528,17 @@ void LocApiV02 ::reportSvMeasurementInternal() {
                     i, mGnssMeasurements->gnssMeasNotification.
                             measurements[i].fullInterSignalBiasUncertaintyNs);
         }
-        LocApiBase::reportGnssMeasurements(*mGnssMeasurements);
+        LocApiBase::reportGnssMeasurements(*mGnssMeasurements, mMsInWeek);
     }
 }
 
-void LocApiV02::convertJammerIndicator(
+bool LocApiV02::convertJammerIndicator(
         const qmiLocEventGnssSvMeasInfoIndMsgT_v02& gnss_measurement_report_ptr,
         double& agcLevelDb,
         GnssMeasurementsDataFlagsMask& flags,
         bool updateFlags) {
 
+    bool bAgcIsPresent = false;
     if (gnss_measurement_report_ptr.jammerIndicator_valid) {
         if (GNSS_INVALID_JAMMER_IND !=
             gnss_measurement_report_ptr.jammerIndicator.bpMetricDb) {
@@ -5703,10 +5553,13 @@ void LocApiV02::convertJammerIndicator(
             LOC_LOGa("AGC is invalid: bpMetricDb = 0x%X",
                 gnss_measurement_report_ptr.jammerIndicator.bpMetricDb);
         }
+        bAgcIsPresent = true;
     }
     else {
         LOC_LOGa("AGC is not present");
+        bAgcIsPresent = false;
     }
+    return bAgcIsPresent;
 }
 
 void LocApiV02::convertSvType(
@@ -6517,10 +6370,11 @@ void LocApiV02::wifiStatusInformSync()
                                         (svId >= FIRST_BDS_D2_SV_PRN)) ? true : false )
 
 /*convert GnssMeasurement type from QMI LOC to loc eng format*/
-void LocApiV02 :: convertGnssMeasurements(
+bool LocApiV02 :: convertGnssMeasurements(
     const qmiLocEventGnssSvMeasInfoIndMsgT_v02& gnss_measurement_report_ptr,
     int index, bool isExt, bool validDgnssSvMeas, bool validMlInference)
 {
+    bool bAgcIsPresent = false;
     const qmiLocSVMeasurementStructT_v02 &gnss_measurement_info = isExt ?
             gnss_measurement_report_ptr.extSvMeasurement[index] :
             gnss_measurement_report_ptr.svMeasurement[index];
@@ -7004,10 +6858,10 @@ void LocApiV02 :: convertGnssMeasurements(
     measurementData.flags |= GNSS_MEASUREMENTS_DATA_MULTIPATH_INDICATOR_BIT;
 
     // AGC
-    convertJammerIndicator(gnss_measurement_report_ptr,
-                           measurementData.agcLevelDb,
-                           measurementData.flags, true);
-
+    bAgcIsPresent = convertJammerIndicator(gnss_measurement_report_ptr,
+                                           measurementData.agcLevelDb,
+                                           measurementData.flags,
+                                           true);
     if (gnss_measurement_report_ptr.gnssSignalType_valid) {
         measurementData.gnssSignalType =
                 convertQmiGnssSignalType(gnss_measurement_report_ptr.gnssSignalType);
@@ -7166,10 +7020,11 @@ void LocApiV02 :: convertGnssMeasurements(
              measurementData.adrUncertaintyMeters,                              // %f
              measurementData.carrierFrequencyHz,                                // %f
              measurementData.codeType);                                         // %d
+    return bAgcIsPresent;
 }
 
 /*convert GnssMeasurementsClock type from QMI LOC to loc eng format*/
-void LocApiV02 :: convertGnssClock (GnssMeasurementsClock& clock,
+int LocApiV02 :: convertGnssClock (GnssMeasurementsClock& clock,
     const qmiLocEventGnssSvMeasInfoIndMsgT_v02& gnss_measurement_info)
 {
     static uint32_t oldRefFCount = 0;
@@ -7177,6 +7032,7 @@ void LocApiV02 :: convertGnssClock (GnssMeasurementsClock& clock,
     static uint32_t oldDiscCount = 0;
     static uint32_t newDiscCount = 0;
     static uint32_t localDiscCount = 0;
+    int msInWeek = -1;
 
     // size
     clock.size = sizeof(GnssMeasurementsClock);
@@ -7222,8 +7078,10 @@ void LocApiV02 :: convertGnssClock (GnssMeasurementsClock& clock,
         flags |= (GNSS_MEASUREMENTS_CLOCK_FLAGS_TIME_BIT |
                   GNSS_MEASUREMENTS_CLOCK_FLAGS_TIME_UNCERTAINTY_BIT |
                   GNSS_MEASUREMENTS_CLOCK_FLAGS_HW_CLOCK_DISCONTINUITY_COUNT_BIT);
+
         // we only support GPS preferred or BDS preferred
         qmiLocSvSystemEnumT_v02 system = gnss_measurement_info.systemTime.system;
+        msInWeek = (int)gnss_measurement_info.systemTime.systemMsec;
         if (gnss_measurement_info.systemTime_valid &&
                ((system == eQMI_LOC_SV_SYSTEM_GPS_V02) || (system == eQMI_LOC_SV_SYSTEM_BDS_V02))) {
             uint16_t systemWeek = gnss_measurement_info.systemTime.systemWeek;
@@ -7348,6 +7206,7 @@ void LocApiV02 :: convertGnssClock (GnssMeasurementsClock& clock,
              clock.hwClockDiscontinuityCount,     // %lld
              clock.flags);                        // %04x
 
+    return msInWeek;
 }
 
 /* event callback registered with the loc_api v02 interface */
@@ -7381,6 +7240,11 @@ void LocApiV02 :: eventCb(locClientHandleType /*clientHandle*/,
     // Status report
     case QMI_LOC_EVENT_ENGINE_STATE_IND_V02:
       reportEngineState(eventPayload.pEngineState);
+      break;
+
+    // NMEA
+    case QMI_LOC_EVENT_NMEA_IND_V02:
+      reportNmea(eventPayload.pNmeaReportEvent);
       break;
 
     // time request
@@ -8219,7 +8083,6 @@ void LocApiV02::reportEngDebugDataInfo(const qmiLocEngineDebugDataIndMsgT_v02*
         gnssEngineDebugDataInfo.navDataTime.secs = pLocEngDbgDataInfoIndMsg->navDataTime.secs;
     }
 
-    gnssEngineDebugDataInfo.navDataLen = 0;
     if (pLocEngDbgDataInfoIndMsg->navData_valid) {
         for (int i = 0; i < pLocEngDbgDataInfoIndMsg->navData_len ; i++) {
             gnssEngineDebugDataInfo.navData[i].gnssSvId =
@@ -8228,7 +8091,6 @@ void LocApiV02::reportEngDebugDataInfo(const qmiLocEngineDebugDataIndMsgT_v02*
             gnssEngineDebugDataInfo.navData[i].src = pLocEngDbgDataInfoIndMsg->navData[i].src;
             gnssEngineDebugDataInfo.navData[i].age = pLocEngDbgDataInfoIndMsg->navData[i].age;
         }
-        gnssEngineDebugDataInfo.navDataLen = pLocEngDbgDataInfoIndMsg->navData_len;
     }
 
     if (pLocEngDbgDataInfoIndMsg->fixStatusTime_valid) {
