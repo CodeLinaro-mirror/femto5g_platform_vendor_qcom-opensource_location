@@ -6805,20 +6805,17 @@ void LocApiV02::processGnssBandsSupportedInd(
 
     if (pGnssBandsSupportedIndMsg->gnssSupportedSignals_valid) {
         GnssCapabNotification gnssCapabNotification = {};
-        gnssCapabNotification.gnssSupportedSignals =
-                convertQmiGnssSignalType(pGnssBandsSupportedIndMsg->gnssSupportedSignals);
-        LOC_LOGd("supported signals in hal: 0x%x", gnssCapabNotification.gnssSupportedSignals);
 
-        if (pGnssBandsSupportedIndMsg->gnssSupportedSignals_valid) {
-            for (qmiLocGnssSignalTypeMaskT_v02 sig = QMI_LOC_MASK_GNSS_SIGNAL_TYPE_GPS_L1CA_V02;
-                 sig <= QMI_LOC_MASK_GNSS_SIGNAL_TYPE_BEIDOU_B2B_Q_V02;
-                 sig <<= 1) {
+        for (qmiLocGnssSignalTypeMaskT_v02 sig = QMI_LOC_MASK_GNSS_SIGNAL_TYPE_GPS_L1CA_V02;
+             sig <= QMI_LOC_MASK_GNSS_SIGNAL_TYPE_NAVIC_L1_V02; sig <<= 1) {
 
-                if (pGnssBandsSupportedIndMsg->gnssSupportedSignals & sig) {
-                    updateGnssCapabNotification(gnssCapabNotification, sig);
-                }
+            if (pGnssBandsSupportedIndMsg->gnssSupportedSignals & sig) {
+                gnssCapabNotification.gnssSupportedSignals |= convertQmiGnssSignalType(sig);
+                updateGnssCapabNotification(gnssCapabNotification, sig);
             }
         }
+        LOC_LOGd("supported signals in hal: 0x%x", gnssCapabNotification.gnssSupportedSignals);
+
         const char* svTypeString[] = { "UNKNOWN", "GPS", "SBAS",
                 "GLONASS", "QZSS", "BEIDOU", "GALILEO", "NAVIC" };
         const char* codeTypeString[] = {"A", "B", "C", "I", "L", "M", "P", "Q", "S", "W", "X", "Y",
