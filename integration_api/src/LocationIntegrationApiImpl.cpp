@@ -182,6 +182,12 @@ static LocConfigTypeEnum getLocConfigTypeFromMsgId(ELocMsgID  msgId) {
     case E_INTAPI_GET_NAV_MSG_AUTH_STATUS_RESP_MSG_ID:
         configType = GET_NAV_MSG_AUTH_STATUS;
         break;
+    case E_INTAPI_CONFIG_REGISTER_ODCPI_INIT_MSG_ID:
+        configType = CONFIG_REGISTER_ODCPI_INIT;
+        break;
+    case E_INTAPI_CONFIG_ODCPI_INJECT_CB_MSG_ID:
+        configType = CONFIG_REGISTER_ODCPI_INJECT_CB;
+        break;
     default:
         break;
     }
@@ -308,7 +314,9 @@ LocationIntegrationApiImpl::LocationIntegrationApiImpl(LocIntegrationCbs& integr
         mGtpUserConsentConfigInfo{},
         mNmeaConfigInfo{},
         mRegisterXtraUpdate(false),
-        mXtraUpdateUponRegisterPending(false) {
+        mXtraUpdateUponRegisterPending(false),
+        mOdcpiInitData{},
+        mRequestLocationInjectionCb(nullptr) {
 
     if (integrationClientAllowed() == false) {
         return;
@@ -635,7 +643,20 @@ void IpcListener::onReceive(const char* data, uint32_t length,
                         (LocConfigGetNavMsgAuthStatusRespMsg*)&msg);
                 break;
             }
+            // Receive ODCPI Inject request
+            case E_INTAPI_CONFIG_ODCPI_INJECT_CB_MSG_ID:
+            {
+                PBLocConfigOdcpiInjectReqCBMsg cfgOdcpiInjectReqMsg;
+                if (0 == cfgOdcpiInjectReqMsg.ParseFromString(pbLocApiMsg.payload())) {
+                    LOC_LOGe("Failed to parse cfgOdcpiInjectReqMsg from payload!!");
+                    return;
+                }
 
+                LocConfigOdcpiInjectReqCBMsg msg(sockName.c_str(),
+                        cfgOdcpiInjectReqMsg, &mApiImpl.mPbufMsgConv);
+                mApiImpl.odcpiRequestCb(msg.mRequestInfo);
+                break;
+            }
             default:
                 LOC_LOGw("<<< unknown message %d", locApiMsg.msgId);
                 break;
@@ -1279,6 +1300,87 @@ uint32_t LocationIntegrationApiImpl::configEngineIntegrityRisk(
     return 0;
 }
 
+void LocationIntegrationApiImpl::odcpiRequestCb(const OdcpiRequestInfo& request) {
+
+    LOC_LOGd("request type %d tbf %d", request.type, request.tbfMillis);
+    LocationInjectRequestType requestType;
+    switch (request.type) {
+        case OdcpiRequestType::ODCPI_REQUEST_TYPE_START:
+            requestType = LocationInjectRequestType::LOCATION_INJECT_REQUEST_TYPE_START;
+            break;
+        case OdcpiRequestType::ODCPI_REQUEST_TYPE_STOP:
+            requestType = LocationInjectRequestType::LOCATION_INJECT_REQUEST_TYPE_STOP;
+            break;
+        default:
+            LOC_LOGe("Undefined request type %d", request.type);
+            return;
+    }
+
+    if (mRequestLocationInjectionCb) {
+        mRequestLocationInjectionCb(requestType, request.tbfMillis);
+    } else {
+        LOC_LOGe("odcpiRequestCb received with null mRequestLocationInjectionCb");
+    }
+}
+
+uint32_t LocationIntegrationApiImpl::registerLocationInjector(
+        LocRequestLocationInjectionCb requestLocationInjectionCb) {
+    struct RegisterLocationInjectorReq : public LocMsg {
+        RegisterLocationInjectorReq(
+                LocationIntegrationApiImpl* apiImpl,
+                LocRequestLocationInjectionCb requestCb,
+                const odcpiRequestCallback& odcpiCb)
+                : mApiImpl(apiImpl),
+                  mRequestLocationInjectionCb(requestCb),
+                  mOdcpiRequestCallback(odcpiCb) {}
+
+        virtual ~RegisterLocationInjectorReq() {}
+
+        void proc() const {
+            // Retain callbacks for subsequent ODCPI requests.
+            mApiImpl->mRequestLocationInjectionCb = mRequestLocationInjectionCb;
+            mApiImpl->odcpiInit(mOdcpiRequestCallback,
+                    OdcpiPrioritytype::ODCPI_HANDLER_PRIORITY_DEFAULT, EMERGENCY_ODCPI);
+        }
+
+        LocationIntegrationApiImpl* mApiImpl;
+        LocRequestLocationInjectionCb mRequestLocationInjectionCb;
+        odcpiRequestCallback mOdcpiRequestCallback;
+    };
+
+    odcpiRequestCallback cb = [this](
+            const OdcpiRequestInfo& odcpiRequest) {
+        odcpiRequestCb(odcpiRequest);
+    };
+
+    mMsgTask.sendMsg(new (nothrow) RegisterLocationInjectorReq(
+            this, requestLocationInjectionCb, cb));
+
+    return 0;
+}
+
+void LocationIntegrationApiImpl::odcpiInit(const odcpiRequestCallback& callback,
+                                           OdcpiPrioritytype priority,
+                                           OdcpiCallbackTypeMask typeMask) {
+
+    bool registerOdcpiInit = (nullptr != mRequestLocationInjectionCb) ? true : false;
+    LocConfigOdcpiInitReqMsg msg(
+        mSocketName, registerOdcpiInit,
+        priority, typeMask, &mPbufMsgConv);
+	string pbStr;
+    if (msg.serializeToProtobuf(pbStr)) {
+        /* no ResponseCb */
+        sendConfigMsgToHalDaemon(CONFIG_REGISTER_ODCPI_INIT,
+            pbStr, false);
+        mOdcpiInitData.odcpiPriority = priority;
+        mOdcpiInitData.regOdcpiInit = registerOdcpiInit;
+        mOdcpiInitData.typeMask = typeMask;
+    }
+    else {
+        LOC_LOGe("serializeToProtobuf failed");
+    }
+}
+
 void LocationIntegrationApiImpl::odcpiInject(const ::Location& location) {
     struct InjectLocationReq : public LocMsg {
         InjectLocationReq(LocationIntegrationApiImpl* apiImpl,
@@ -1289,8 +1391,7 @@ void LocationIntegrationApiImpl::odcpiInject(const ::Location& location) {
                                            &mApiImpl->mPbufMsgConv);
             string pbStr;
             if (msg.serializeToProtobuf(pbStr)) {
-                mApiImpl->sendConfigMsgToHalDaemon((LocConfigTypeEnum)0, /* no response cb */
-                                                   pbStr);
+                mApiImpl->sendConfigMsgToHalDaemon((LocConfigTypeEnum)0, pbStr);
             } else {
                 LOC_LOGe("serializeToProtobuf failed");
             }
@@ -1720,6 +1821,15 @@ void LocationIntegrationApiImpl::processHalReadyMsg() {
     // resend XTRA status registration message request
     if (mRegisterXtraUpdate) {
         registerXtraStatusUpdate(mRegisterXtraUpdate, XTRA_INIT_WAIT_TIME_MSEC);
+    }
+
+    if (mRequestLocationInjectionCb) {
+        string pbStr;
+        LocConfigOdcpiInitReqMsg msg(mSocketName, mOdcpiInitData.regOdcpiInit,
+                mOdcpiInitData.odcpiPriority, mOdcpiInitData.typeMask, &mPbufMsgConv);
+        if (msg.serializeToProtobuf(pbStr)) {
+            sendConfigMsgToHalDaemon((LocConfigTypeEnum)0, pbStr, false);
+        }
     }
 }
 

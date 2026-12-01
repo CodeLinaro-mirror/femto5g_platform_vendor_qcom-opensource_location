@@ -163,6 +163,10 @@ enum LocConfigTypeEnum{
 
     /** Query navigation message authentication status */
     GET_NAV_MSG_AUTH_STATUS = 109,
+
+    /** ODCPI INIT, Injection Configs */
+    CONFIG_REGISTER_ODCPI_INIT = 110,
+    CONFIG_REGISTER_ODCPI_INJECT_CB = 111,
 } ;
 
 /**
@@ -1148,6 +1152,37 @@ struct mapMatchedFeedbackData {
 
 };
 
+/** Specify the location injection request <br/> */
+enum LocationInjectRequestType {
+    LOCATION_INJECT_REQUEST_TYPE_START,
+    LOCATION_INJECT_REQUEST_TYPE_STOP
+};
+
+/** @brief
+    Callback for requesting location injection.
+
+    LIA must call this when it wants the registered location injector to
+    provide locations to assist with GNSS operation. Some examples include
+    assisting with time to first fix, recovering errors, or helping an e911
+    emergency session.<br/>
+
+    @param requestType
+    The location injector shall injectLocation when requestType is
+    LOCATION_INJECT_REQUEST_TYPE_START. <br/>
+    The location injector shall not injectLocation when requestType is
+    LOCATION_INJECT_REQUEST_TYPE_STOP. <br/>
+    @param tbfMillis
+    Time Between Fixes in Milliseconds.
+    The not-zero value is paired with LOCATION_INJECT_REQUEST_TYPE_START.
+    The location provider should injectLocation with the tbfMillis
+    interval until it receives LOCATION_INJECT_REQUEST_TYPE_STOP. <br/>
+    The value 0 is paired with LOCATION_INJECT_REQUEST_TYPE_STOP. <br/>
+ */
+typedef std::function<void(
+    LocationInjectRequestType requestType,
+    uint32_t tbfMillis
+)> LocRequestLocationInjectionCb;
+
 class LocationIntegrationApiImpl;
 class LocationIntegrationApi
 {
@@ -1976,6 +2011,10 @@ public:
     /** @brief
         Inject location <br/>
 
+        The LIA client shall register as a location injector and wait for
+        The LocRequestLocationInjectionCb with
+        LOCATION_INJECT_REQUEST_TYPE_START to start injectLocation. <br/>
+
         The LIA client should only call this API as per defined use
         cases. If the LIA client doesnt follow the defined use case
         and instead calling injectLocation randomly, it may cause
@@ -2475,6 +2514,22 @@ public:
     * </code>
     * </pre>
     */
+
+    /** @brief
+        This method lets the LIA client register/deregister as a location injector.
+        A location injector will be notified when the GNSS engine needs
+        the information to better estimate the TTFF, recover errors,
+        or to help during an e911 emergency session
+
+        @param
+        Callback to receive injecting location request. <br/>
+        Pass a null callback to stop receiving the request. <br/>
+
+        @return true, if the register/deregister request as a location injector
+                is accepted; otherwise false. <br/>
+    */
+    bool registerLocationInjector(
+            LocRequestLocationInjectionCb requestLocationInjectionCb);
 
 private:
     LocationIntegrationApiImpl* mApiImpl;
