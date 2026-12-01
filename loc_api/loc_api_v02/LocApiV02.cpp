@@ -3567,6 +3567,15 @@ void LocApiV02 :: reportPosition (
 
 #ifdef USE_GLIB
         if (location_report_ptr->payload_valid) {
+
+            if (locationExtended.extendedDataLen <= sizeof(locationExtended.extendedData)) {
+                locationExtended.flags |= GPS_LOCATION_EXTENDED_HAS_EXTENDED_DATA;
+                locationExtended.extendedDataLen = location_report_ptr->payload_len;
+                memscpy(locationExtended.extendedData, locationExtended.extendedDataLen,
+                        location_report_ptr->payload,
+                        location_report_ptr->payload_len);
+            }
+
             // Check against min payload i.e NavPositionStructType. Sv information is dynamic
             // so we cannot really have check against GnssExtended_FixInfoStructType as size
             // is dynamically decided based on SV list.
