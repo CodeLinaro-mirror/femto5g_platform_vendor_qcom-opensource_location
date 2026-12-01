@@ -45,11 +45,22 @@ AC_ARG_WITH([external_ap],
 
 if test "x$with_external_ap" != "xno"; then
     CPPFLAGS="${CPPFLAGS} -DFEATURE_EXTERNAL_AP"
-	PKG_CHECK_MODULES([ABSEIL_LOG],   [absl_log],   [], [AC_MSG_ERROR([absl_log not found])])
-    PKG_CHECK_MODULES([ABSEIL_CHECK], [absl_check], [], [AC_MSG_ERROR([absl_check not found])])
 fi
 
 AM_CONDITIONAL(USE_EXTERNAL_AP, test "x${with_external_ap}" = "xyes")
+
+AC_ARG_WITH([external_ap_includes],
+    AS_HELP_STRING([--with-external_ap_includes],
+                   [Enable external AP includes]),
+    [loc_external_ap_includes=yes],
+    [loc_external_ap_includes=no])
+
+if test "x$loc_external_ap_includes" != "xno"; then
+    CPPFLAGS="${CPPFLAGS} -DLOC_EXTERNAL_AP_INC"
+    PKG_CHECK_MODULES([ABSEIL_LOG],   [absl_log],   [], [AC_MSG_ERROR([absl_log not found])])
+    PKG_CHECK_MODULES([ABSEIL_CHECK], [absl_check], [], [AC_MSG_ERROR([absl_check not found])])
+fi
+AM_CONDITIONAL(LOC_EXTERNAL_AP_INC, test "x${loc_external_ap_includes}" = "xyes")
 
 AC_ARG_WITH([glib],
       AC_HELP_STRING([--with-glib],
