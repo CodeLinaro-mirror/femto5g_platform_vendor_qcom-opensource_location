@@ -144,6 +144,12 @@ struct ProtoMsgInfo{
             configType(inType), protoStr(std::move(inStr)) {}
 };
 
+struct LocConfigOdcpiInitData {
+    bool              regOdcpiInit;
+    OdcpiPrioritytype  odcpiPriority;
+    OdcpiCallbackTypeMask typeMask;
+};
+
 // utility for wait / notify
 class Waitable {
     std::mutex mMutex;
@@ -194,6 +200,9 @@ public:
     virtual uint32_t* gnssUpdateConfig(const GnssConfig& config) override;
     virtual uint32_t gnssDeleteAidingData(GnssAidingData& data) override;
     virtual uint32_t configMinGpsWeek(uint16_t minGpsWeek) override;
+    virtual void odcpiInit(const odcpiRequestCallback& callback,
+                           OdcpiPrioritytype priority,
+                           OdcpiCallbackTypeMask typeMask) override;
     virtual void odcpiInject(const ::Location& location) override;
     virtual uint32_t gnssInjectMmfData(const GnssMapMatchedData& mmfData) override;
     virtual uint32_t configureUserConsentForXtra(const bool userConsent) override;
@@ -222,7 +231,8 @@ public:
     uint32_t configOsnmaEnablement(bool isEnabled);
     uint32_t registerGnssSignalTypesUpdate(bool registerUpdate);
     uint32_t getNavMsgAuthStatus(GnssSvType svType);
-
+    uint32_t registerLocationInjector(
+            LocRequestLocationInjectionCb requestLocationInjectionCb);
 private:
     ~LocationIntegrationApiImpl();
     bool integrationClientAllowed();
@@ -247,6 +257,7 @@ private:
             const LocConfigRegisterGnssSignalTypesUpdateRespMsg* msg);
     void processGetNavMsgAuthStatusRespCb(
             const LocConfigGetNavMsgAuthStatusRespMsg* msg);
+    void odcpiRequestCb(const OdcpiRequestInfo& request);
 
     // protobuf conversion util class
     LocationApiPbMsgConv mPbufMsgConv;
@@ -285,6 +296,9 @@ private:
     shared_ptr<LocIpcSender> mIpcSender;
 
     MsgTask                  mMsgTask;
+    LocRequestLocationInjectionCb mRequestLocationInjectionCb;
+    LocConfigOdcpiInitData   mOdcpiInitData;
+
 };
 
 } // namespace location_client

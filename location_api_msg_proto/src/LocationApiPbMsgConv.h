@@ -171,6 +171,10 @@ public:
     int convertGnssMmfDataToPB(const GnssMapMatchedData mmfData,
            PBGnssMapMatchedData* pbMmfData) const;
 
+    // OdcpiRequestInfo to PBOdcpiRequestInfo
+    int convertOdcpiRequestInfoToPB(const OdcpiRequestInfo  &requestInfo,
+            PBOdcpiRequestInfo *pbOdcpiRequestInfo) const;
+
     // Memory cleanup - Free up memory after PB conversion and serializing data
     inline void freeUpPBLocAPIStartTrackingReqMsg(PBLocAPIStartTrackingReqMsg &pbLocApiStartTrack)
             const {
@@ -655,6 +659,10 @@ public:
             XtraStatus& xtraStatus) const;
     int pbConvertToGnssMmfData(const PBGnssMapMatchedData& pbMmfData,
             GnssMapMatchedData& mmfData) const;
+    // PBOdcpiRequestInfo to OdcpiRequestInfo
+    int pbConvertToOdcpiRequestInfo(const PBOdcpiRequestInfo &pbOdcpiRequestInfo,
+            OdcpiRequestInfo  &requestInfo) const;
+
 
     // MASK CONVERSION
     // ***************
@@ -676,6 +684,9 @@ public:
     ClientType getEnumForPBClientType(const PBClientType &pbClntTyp) const;
     LocationError getEnumForPBLocationError(const PBLocationError &pbLocErr) const;
     BatchingMode getEnumForPBBatchingMode(const PBBatchingMode &pbBatchMode) const;
+    OdcpiPrioritytype getEnumForPBOdcpiPriority(const PBOdcpiPriority &pbPriority) const;
+    OdcpiCallbackTypeMask getEnumForPbOdcpiType(
+            const uint32_t &pbTypeMask) const;
 
     // PositioningEngineMask to/from PB PositioningEngineMask
     uint32_t getPBMaskForPositioningEngineMask(const uint32_t &posEngMask) const;
@@ -721,6 +732,9 @@ public:
         GnssSvEphemerisReport &gnssEphNotif) const;
     int convertGnssEphNotifToPB(const GnssSvEphemerisReport &gnssEphNotif,
         PBGnssEphemerisNotification* pbGnssEphNotif) const;
+    PBOdcpiPriority getPBEnumForOdcpiPriority(const OdcpiPrioritytype &priority) const;
+    uint32_t getPBMaskForOdcpiType(
+            const OdcpiCallbackTypeMask &pbTypeMask) const;
 
 private:
     bool mPbDebugLogEnabled;
@@ -914,7 +928,7 @@ private:
             const GnssEphemerisSource& ephemerisSource) const;
     PBGnssEphemerisHealth getPBEnumForGnssEphemerisHealth(
             const GnssEphemerisHealth& ephemerisHealth) const;
-
+    PBOdcpiRequestType getPBEnumForOdcpiRequestType(const OdcpiRequestType &requestType) const;
 
     // ** Special enum conversion
     // GnssSvType to PBLocApiGnss_LocSvSystemEnumType
@@ -1000,6 +1014,8 @@ private:
     GnssEphemerisHealth getEnumForPBGnssEphemerisHealth(
             const PBGnssEphemerisHealth& pbGnssEphemerisHealth) const;
     AgcStatus getEnumForPBAgcStatus(const PBAgcStatus &pbAgcStatus) const;
+    OdcpiRequestType getEnumForPBOdcpiRequestType(
+            const PBOdcpiRequestType &pbOdcpiRequestType) const;
 
     // ** Special enum conversion
     // PBLocApiGnss_LocSvSystemEnumType to GnssSvType

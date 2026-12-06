@@ -52,8 +52,8 @@ enum LocationApiMsgVersion {
     LOCAPI_MSG_VER_MAJOR = 1;
     // Minor - New features / API addition, new message/elemtent addition.
     // Bump the last byte of version i.e. x.2 to x.3
-    // Minor version 27: add navigation message authentication status reporting
-    LOCAPI_MSG_VER_MINOR = 27;
+    // Minor version 28: add ODCPI request type field
+    LOCAPI_MSG_VER_MINOR = 28;
 }
 
 // ============================================================================
@@ -650,6 +650,7 @@ message PBLocConfigOsnmaEnablementReqMsg {
 message PBLocConfigOdcpiInitReqMsg {
     bool mRegOdcpiInit = 1;
     PBOdcpiPriority mPriority = 2;
+    uint32 mTypeMask = 3;
 }
 
 // defintion for message with msg id of

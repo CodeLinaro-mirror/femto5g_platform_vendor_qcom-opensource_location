@@ -14,7 +14,7 @@ requiredlibs = \
     $(LOCAPIMSGPROTO_LIBS) \
     -lprotobuf-lite
 
-if USE_EXTERNAL_AP
+if LOC_EXTERNAL_AP_INC
 AM_CFLAGS += \
     $(ABSEIL_LOG_CFLAGS) \
     $(ABSEIL_CHECK_CFLAGS)

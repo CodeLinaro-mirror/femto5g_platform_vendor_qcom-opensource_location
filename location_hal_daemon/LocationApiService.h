@@ -291,6 +291,9 @@ private:
                                const LocAPIMsgHeader* pMsg);
     void configXtraUserConsent(const LocInjectXtraUserConsentMsg* pMsg);
 
+    // Location configuration API ODCPI/DBH requests
+    void configOdcpiInit(const LocConfigOdcpiInitReqMsg* pMsg);
+
     LocationApiService(const configParamToRead & configParamRead);
     virtual ~LocationApiService();
 
@@ -317,6 +320,17 @@ private:
             }
         }
         return nullptr;
+    }
+
+    inline bool isOdcpiInjectorExist() {
+        bool existed = false;
+        for (auto client : mClients) {
+            if (client.second && client.second->mRegisterOdcpiInjector) {
+                existed = true;
+                break;
+            }
+        }
+        return existed;
     }
 
     GnssInterface* getGnssInterface();
