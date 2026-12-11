@@ -332,12 +332,17 @@ LocationIntegrationApiImpl::LocationIntegrationApiImpl(LocIntegrationCbs& integr
 #ifdef FEATURE_EXTERNAL_AP
     SockNodeEap sock(LOCATION_CLIENT_API_QSOCKET_CLIENT_SERVICE_ID,
                      pid * 100);
-    size_t pathNameLength = (size_t) strlcpy(mSocketName, sock.getNodePathname().c_str(),
-                                    sizeof(mSocketName));
-    if (pathNameLength >= sizeof(mSocketName)) {
-        LOC_LOGe("socket name length exceeds limit of %d bytes", sizeof(mSocketName));
+    const std::string socketPath = sock.getNodePathname();
+    const size_t pathLength = socketPath.size();
+
+    LOC_LOGd("socket path length=%zu, buffer size=%zu, path=%s",
+             pathLength, sizeof(mSocketName), socketPath.c_str());
+
+    if (pathLength >= sizeof(mSocketName)) {
+        LOC_LOGe("socket name exceeds buffer");
         return;
     }
+    strlcpy(mSocketName, socketPath.c_str(), sizeof(mSocketName));
     // establish an ipc sender to the hal daemon
     mIpcSender = LocIpc::getLocIpcQrtrSender(LOCATION_CLIENT_API_QSOCKET_HALDAEMON_SERVICE_ID,
                                              LOCATION_CLIENT_API_QSOCKET_HALDAEMON_INSTANCE_ID);
