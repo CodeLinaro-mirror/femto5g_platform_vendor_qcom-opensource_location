@@ -812,6 +812,18 @@ void LocationApiService::processClientMsg(const char* data, uint32_t length) {
             break;
         }
 
+        case E_INTAPI_CONFIG_REGISTER_ODCPI_INIT_MSG_ID: {
+            PBLocConfigOdcpiInitReqMsg pbOdcpiInitMsg;
+            if (0 == pbOdcpiInitMsg.ParseFromString(pbLocApiMsg.payload())) {
+                LOC_LOGe("Failed to parse pbOdcpiInitMsg from payload!!");
+                return;
+            }
+            LocConfigOdcpiInitReqMsg msg(sockName.c_str(), pbOdcpiInitMsg,
+                    &mPbufMsgConv);
+            configOdcpiInit(reinterpret_cast<LocConfigOdcpiInitReqMsg*>(&msg));
+            break;
+        }
+
         default: {
             LOC_LOGe("Unknown message with id: %d ", eLocMsgid);
             break;
@@ -1575,9 +1587,6 @@ void LocationApiService::configUserConsentTerrestrialPositioning(
         };
 
         mGtpWwanSsLocationApi = LocationAPI::createInstance(mGtpWwanSsLocationApiCallbacks);
-        if (mGtpWwanSsLocationApi) {
-            mGtpWwanSsLocationApi->enableNetworkProvider();
-        }
     }
 
     uint32_t sessionId = mLocationControlApi->setOptInStatus(pMsg->mUserConsent);
@@ -1742,6 +1751,40 @@ void LocationApiService::injectLocation(
     }
 
     mLocationControlApi->odcpiInject(pMsg->mLocation);
+}
+
+void LocationApiService::configOdcpiInit(
+        const LocConfigOdcpiInitReqMsg* pMsg) {
+    if (!pMsg) {
+        return;
+    }
+    std::lock_guard<std::recursive_mutex> lock(mMutex);
+    std::shared_ptr<LocHalDaemonClientHandler> pClient = getClient(pMsg->mSocketName);
+    if (!pClient) {
+        LOC_LOGe(">--  invlalid client=%s", pMsg->mSocketName);
+        return;
+    }
+    LOC_LOGi(">-- registerLocationInjector %d", pMsg->mRegOdcpiInit);
+    bool old_register = isOdcpiInjectorExist();
+
+    pClient->mRegisterOdcpiInjector = pMsg->mRegOdcpiInit;
+    bool new_register = isOdcpiInjectorExist();
+
+    if (old_register != new_register) {
+        if (new_register) {
+            odcpiRequestCallback cb = [this](const OdcpiRequestInfo& odcpiRequest) {
+                for (auto each : mClients) {
+                   // deliver the odcpi request to registered client
+                   each.second->onOdcpiRequestCb(odcpiRequest);
+                }
+            };
+            mLocationControlApi->odcpiInit(
+                cb, OdcpiPrioritytype::ODCPI_HANDLER_PRIORITY_HIGH, pMsg->mTypeMask);
+        } else {
+            mLocationControlApi->deRegisterOdcpi(
+                OdcpiPrioritytype::ODCPI_HANDLER_PRIORITY_DEFAULT, pMsg->mTypeMask);
+        }
+    }
 }
 
 void LocationApiService::addConfigRequestToMap(
@@ -2180,7 +2223,6 @@ void LocationApiService::getSinglePos(LocAPIGetSinglePosReqMsg* pReqMsg) {
             LOC_LOGe("failed to create LocationAPI to serve single shot fix requests");
             return;
         }
-        mSingleFixLocationApi->enableNetworkProvider();
     }
 
     mSingleFixReqMap.erase(clientName);

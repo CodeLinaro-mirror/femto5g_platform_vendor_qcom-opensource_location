@@ -75,11 +75,34 @@ IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #include <gps_extended_c.h>
 #include <loc_misc_utils.h>
 #include "LocationApiService.h"
+#include <signal.h>
 
 #define HAL_DAEMON_VERSION "1.1.0"
 
+void signalHandler(int signal) {
+
+    if (signal == SIGTERM || signal == SIGINT) {
+#if defined(LOC_USE_CLOG) || defined(LOC_USE_DLT)
+        locUnregisterLogContexts(LHD_CONTEXTS, LHD_CONTEXTS_COUNT);
+        locUnregisterLogApp();
+#endif
+    }
+    exit(0);
+}
+
+void setupSignalHandler()
+{
+    struct sigaction mySigAction = {};
+
+    mySigAction.sa_handler = signalHandler;
+    sigemptyset(&mySigAction.sa_mask);
+    sigaction(SIGTERM, &mySigAction, NULL);
+    sigaction(SIGINT, &mySigAction, NULL);
+}
+
 int main(int argc, char *argv[])
 {
+    setupSignalHandler();
 
 #if defined(LOC_USE_CLOG) || defined(LOC_USE_DLT)
     locRegisterLogApp("LHD", "Location HAL Daemon");

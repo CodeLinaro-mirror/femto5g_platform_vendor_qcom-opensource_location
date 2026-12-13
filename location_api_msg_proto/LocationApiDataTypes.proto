@@ -49,8 +49,8 @@ enum LocationApiDataTypesVersion {
     LOCAPI_DATA_TYPES_VER_MAJOR = 1;
     // Minor - New features / API addition, new message/elemtent addition.
     // Bump the last byte of version i.e. x.6 to x.7
-    // Minor version 57: Add powerMode field to PBLocationOptions
-    LOCAPI_DATA_TYPES_VER_MINOR = 57;
+    // Minor version 58:  add support for ODCPI request type ES/NON-ES
+    LOCAPI_DATA_TYPES_VER_MINOR = 58;
 }
 
 // ============================================================================
@@ -2875,3 +2875,9 @@ message PBSvResidualReport {
 
 }
 
+/** ODCPI request type */
+enum PBOdcpiCallbackTypeMaskBits {
+    PB_UNKNOWN_ODCPI_TYPE  = 0x0;
+    PB_NON_EMERGENCY_ODCPI = 0x1;
+    PB_EMERGENCY_ODCPI     = 0x2;
+};

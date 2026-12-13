@@ -1150,5 +1150,17 @@ bool LocationIntegrationApi::injectMapMatchedData(const mapMatchedFeedbackData& 
         return false;
     }
 }
+
+bool LocationIntegrationApi::registerLocationInjector(
+    LocRequestLocationInjectionCb requestLocationInjectionCb) {
+    if (mApiImpl) {
+        return (mApiImpl->registerLocationInjector(requestLocationInjectionCb) == 0);
+    }
+    else {
+        LOC_LOGe("NULL mApiImpl");
+        return false;
+    }
+}
+
 } // namespace location_integration
 

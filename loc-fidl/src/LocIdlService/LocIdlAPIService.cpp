@@ -17,6 +17,7 @@ SPDX-License-Identifier: BSD-3-Clause-Clear
 #include <unistd.h>
 #include <inttypes.h>
 #include <string.h>
+#include <signal.h>
 
 #include <CommonAPI/CommonAPI.hpp>
 #include "LocIdlAPIStubImpl.hpp"
@@ -1162,6 +1163,27 @@ void LocIdlAPIService::triggerAutoStartSession() const {
     mMsgTask->sendMsg(new AutoStartSession(this));
 }
 
+void signalHandler(int signal) {
+
+    if (signal == SIGTERM || signal == SIGINT) {
+#if defined(LOC_USE_CLOG) || defined(LOC_USE_DLT)
+        locUnregisterLogContexts(LOC_IDL_SERVICE_CONTEXTS, LOC_IDL_SERVICE_CONTEXTS_COUNT);
+        locUnregisterLogApp();
+#endif
+    }
+    exit(0);
+}
+
+void setupSignalHandler()
+{
+    struct sigaction mySigAction = {};
+
+    mySigAction.sa_handler = signalHandler;
+    sigemptyset(&mySigAction.sa_mask);
+    sigaction(SIGTERM, &mySigAction, NULL);
+    sigaction(SIGINT, &mySigAction, NULL);
+}
+
 int main() {
     LocIdlAPIService *pLocIdlService = LocIdlAPIService::getInstance();
     if (nullptr == pLocIdlService) {
@@ -1173,6 +1195,8 @@ int main() {
     locRegisterLogApp("LIDL", "Location IDL Service");
     locRegisterLogContexts(LOC_IDL_SERVICE_CONTEXTS, LOC_IDL_SERVICE_CONTEXTS_COUNT);
 #endif
+
+    setupSignalHandler();
 
     static loc_param_s_type locIdlServiceConfEntryTable[] = {
         {"ENABLE_LOC_IDL_SERVICE_STOP_SESSION", &pLocIdlService->mEnableStopSession, NULL, 'n'},
